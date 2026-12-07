@@ -1,6 +1,9 @@
 import {
+  type ApprovedInstagramAsset,
+  type ApprovedJpegCapability,
   frozenMetaPublicationInputSchema,
   META_PREPARATION_MAX_AGE_MS,
+  metaContentProblem,
   metaPublicationIdentitySchema,
 } from "@pubrick/shared";
 import { z } from "zod";
@@ -16,6 +19,7 @@ import {
   type PreparedContainer,
   type StagedPreparation,
   type StagedPublisher,
+  type StagedPublisherOptions,
   UnknownPreparationError,
 } from "./staged-types.js";
 import {
@@ -67,42 +71,14 @@ function container(value: PreparedContainer): PreparedContainer {
     throw new PermanentPublishError("Instagram requires a valid saved preparation container");
   return { containerId: id.data };
 }
-function imageUrl(
-  saved: InstagramNativeCredentials,
+function mediaUrl(
   preparation: StagedPreparation,
+  asset: ApprovedInstagramAsset,
+  capability: ApprovedJpegCapability | undefined,
   trustedOrigin?: string,
 ): string {
-  const input = frozenMetaPublicationInputSchema.safeParse(preparation.input);
-  const identity = metaPublicationIdentitySchema.safeParse(preparation.identity);
-  if (
-    !input.success ||
-    !identity.success ||
-    input.data.platform !== "instagram_native" ||
-    identity.data.target !== instagramCredentialTarget(saved)
-  )
-    throw new PermanentPublishError(
-      "Instagram preparation does not match the reviewed delivery and destination",
-    );
-  const image = input.data.image;
-  if (
-    !image ||
-    image.byteSize > 8_000_000 ||
-    image.width < 320 ||
-    image.width > 1440 ||
-    image.width * 5 < image.height * 4 ||
-    image.width * 100 > image.height * 191
-  )
-    throw new PermanentPublishError(
-      "Instagram requires one JPEG of at most 8 MB, width 320–1440 pixels, and aspect ratio 4:5–1.91:1",
-    );
-  const text = input.data.text;
-  // Conservative syntax admission: do not invent a second provider hashtag parser.
-  if (text.length > 2200 || text.split("#").length - 1 > 30 || text.split("@").length - 1 > 20)
-    throw new PermanentPublishError(
-      "Instagram captions support at most 2200 characters, 30 # markers and 20 @ markers",
-    );
+  const identity = metaPublicationIdentitySchema.parse(preparation.identity);
   const deadline = Date.parse(preparation.deadlineAt);
-  const capability = preparation.imageCapability;
   const expiry = capability && Date.parse(capability.expiresAt);
   if (
     !Number.isFinite(deadline) ||
@@ -114,11 +90,11 @@ function imageUrl(
     expiry < Date.now() + META_REQUEST_TIMEOUT_MS ||
     expiry > deadline ||
     expiry > Date.now() + META_PREPARATION_MAX_AGE_MS ||
-    capability.orgId !== identity.data.orgId ||
-    capability.adaptationId !== identity.data.adaptationId ||
-    capability.attempt !== identity.data.attempt ||
-    capability.mediaId !== image.mediaId ||
-    capability.sha256 !== image.sha256 ||
+    capability.orgId !== identity.orgId ||
+    capability.adaptationId !== identity.adaptationId ||
+    capability.attempt !== identity.attempt ||
+    capability.mediaId !== asset.mediaId ||
+    capability.sha256 !== asset.sha256 ||
     capability.purpose !== "meta_preparation"
   )
     throw new PermanentPublishError(
@@ -147,6 +123,29 @@ function imageUrl(
       "Instagram image capability must use the server's public HTTPS media origin",
     );
   return url.toString();
+}
+
+async function createContainer(
+  saved: InstagramNativeCredentials,
+  fields: Record<string, string | string[] | boolean>,
+  options?: StagedPublisherOptions,
+): Promise<string> {
+  await options?.beforePrepareRequest?.();
+  const result = receiptSchema.safeParse(
+    await metaRequest(
+      ORIGIN,
+      `${VERSION}/${saved.accountId}/media`,
+      saved.accessToken,
+      "prepare",
+      fields,
+      options,
+    ),
+  );
+  if (!result.success)
+    throw new UnknownPreparationError(
+      "Instagram did not return a usable preparation container; explicit recovery is required",
+    );
+  return result.data.id;
 }
 
 export const instagramNativeStagedPublisher: StagedPublisher<InstagramNativeCredentials> = {
@@ -209,22 +208,93 @@ export const instagramNativeStagedPublisher: StagedPublisher<InstagramNativeCred
   },
   async prepare(value, preparation, options) {
     const saved = credentials(value);
-    const url = imageUrl(saved, preparation, options?.approvedMediaOrigin);
-    const result = receiptSchema.safeParse(
-      await metaRequest(
-        ORIGIN,
-        `${VERSION}/${saved.accountId}/media`,
-        saved.accessToken,
-        "prepare",
-        new URLSearchParams({ image_url: url, caption: preparation.input.text }),
-        options,
-      ),
-    );
-    if (!result.success)
-      throw new UnknownPreparationError(
-        "Instagram did not return a usable preparation container; explicit recovery is required",
+    const input = frozenMetaPublicationInputSchema.safeParse(preparation.input);
+    const identity = metaPublicationIdentitySchema.safeParse(preparation.identity);
+    if (
+      !input.success ||
+      !identity.success ||
+      input.data.platform !== "instagram_native" ||
+      identity.data.target !== instagramCredentialTarget(saved)
+    )
+      throw new PermanentPublishError(
+        "Instagram preparation does not match the reviewed delivery and destination",
       );
-    return { containerId: result.data.id };
+    const { image, instagramPublication: project, text } = input.data;
+    const problem = metaContentProblem("instagram_native", text, {
+      cover: image,
+      instagramPublication: project,
+    });
+    if (problem) throw new PermanentPublishError(problem);
+    if (!project) {
+      if (!image || preparation.mediaCapabilities)
+        throw new PermanentPublishError("Expected one reviewed Instagram image");
+      const url = mediaUrl(
+        preparation,
+        image,
+        preparation.imageCapability,
+        options?.approvedMediaOrigin,
+      );
+      return {
+        containerId: await createContainer(saved, { image_url: url, caption: text }, options),
+      };
+    }
+    const capabilities = preparation.mediaCapabilities;
+    if (
+      preparation.imageCapability ||
+      !capabilities ||
+      capabilities.length !== project.assets.length
+    )
+      throw new PermanentPublishError(
+        "Instagram requires a scoped capability for each reviewed asset",
+      );
+    // Validate the entire ordered selection before consuming provider quota.
+    if (project.format === "reel") {
+      const url = mediaUrl(
+        preparation,
+        project.assets[0],
+        capabilities[0],
+        options?.approvedMediaOrigin,
+      );
+      return {
+        containerId: await createContainer(
+          saved,
+          { media_type: "REELS", video_url: url, caption: text },
+          options,
+        ),
+      };
+    }
+    const urls = project.assets.map((asset, index) =>
+      mediaUrl(preparation, asset, capabilities[index], options?.approvedMediaOrigin),
+    );
+    const children: string[] = [];
+    try {
+      for (const url of urls) {
+        const child = await createContainer(
+          saved,
+          { image_url: url, is_carousel_item: true },
+          options,
+        );
+        if (children.includes(child))
+          throw new UnknownPreparationError("Instagram returned a duplicate child container");
+        children.push(child);
+      }
+      const parent = await createContainer(
+        saved,
+        { media_type: "CAROUSEL", children, caption: text },
+        options,
+      );
+      if (children.includes(parent))
+        throw new UnknownPreparationError("Instagram did not return a distinct carousel container");
+      return { containerId: parent };
+    } catch (error) {
+      // A child is nonpublic, but recreating it can spend quota. Hold partial
+      // batches for explicit recovery and never pass a child to media_publish.
+      if (children.length)
+        throw new UnknownPreparationError(
+          "Instagram carousel preparation was interrupted after creating child containers",
+        );
+      throw error;
+    }
   },
   async inspect(value, prepared, options): Promise<ContainerReadiness> {
     const saved = credentials(value);

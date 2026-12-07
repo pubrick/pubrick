@@ -4,8 +4,10 @@ import { Injectable } from "@nestjs/common";
 import { readBoundedFile, schema } from "@pubrick/db";
 import { PermanentPublishError } from "@pubrick/integrations";
 import {
+  type ApprovedInstagramAsset,
   type ApprovedJpegIdentity,
   approvedJpegIdentitySchema,
+  INSTAGRAM_REEL_MAX_BYTES,
   META_MEDIA_ACCESS_TTL_MS,
   sealMetaMediaAccess,
 } from "@pubrick/shared";
@@ -78,21 +80,63 @@ export class StagedAssets implements StagedAssetProvider {
     }
   }
 
-  async capability(orgId: string, stage: StageLease) {
+  async verifySelected(
+    orgId: string,
+    brandId: string,
+    asset: ApprovedInstagramAsset,
+  ): Promise<void> {
+    if (asset.mimeType === "image/jpeg") {
+      const current = await this.snapshot(orgId, brandId, asset.mediaId);
+      if (
+        JSON.stringify(approvedJpegIdentitySchema.parse(current)) !==
+        JSON.stringify(approvedJpegIdentitySchema.parse(asset))
+      )
+        throw new PermanentPublishError("The reviewed Instagram slide changed");
+      return;
+    }
+    const m = schema.mediaAssets;
+    const [file] = await db
+      .select({ id: m.id })
+      .from(m)
+      .where(
+        and(
+          eq(m.orgId, orgId),
+          eq(m.brandId, brandId),
+          eq(m.id, asset.mediaId),
+          eq(m.kind, "video"),
+          eq(m.mimeType, "video/mp4"),
+          eq(m.byteSize, asset.byteSize),
+        ),
+      );
+    if (!file) throw new PermanentPublishError("The reviewed Instagram Reel is unavailable");
+    try {
+      const bytes = await readBoundedFile(
+        path.join(env.MEDIA_STORAGE_DIR, `${asset.mediaId}.mp4`),
+        asset.byteSize,
+        INSTAGRAM_REEL_MAX_BYTES,
+      );
+      if (createHash("sha256").update(bytes).digest("hex") !== asset.sha256) throw new Error();
+    } catch {
+      throw new PermanentPublishError("The reviewed Instagram Reel changed or is unavailable");
+    }
+  }
+
+  async capability(orgId: string, stage: StageLease, selected?: ApprovedInstagramAsset) {
     const origin = new URL(env.WEB_ORIGIN);
     if (origin.protocol !== "https:" || origin.origin !== env.WEB_ORIGIN.replace(/\/$/, ""))
       throw new PermanentPublishError(
         "Native Instagram needs the public HTTPS origin configured on this server",
       );
-    if (stage.identity.orgId !== orgId || !stage.input.image)
-      throw new PermanentPublishError("The approved image does not match this delivery");
-    const current = await this.snapshot(orgId, stage.identity.brandId, stage.input.image.mediaId);
-    if (
-      JSON.stringify(approvedJpegIdentitySchema.parse(current)) !==
-        JSON.stringify(approvedJpegIdentitySchema.parse(stage.input.image)) ||
-      !(await this.stages.authorized(orgId, stage, "preparation_intent"))
-    )
-      throw new PermanentPublishError("The approved image or this delivery changed");
+    const approved = selected
+      ? stage.input.instagramPublication?.assets.find(
+          (asset) => asset.mediaId === selected.mediaId && asset.sha256 === selected.sha256,
+        )
+      : stage.input.image;
+    if (stage.identity.orgId !== orgId || !approved)
+      throw new PermanentPublishError("The approved asset does not match this delivery");
+    await this.verifySelected(orgId, stage.identity.brandId, approved);
+    if (!(await this.stages.authorized(orgId, stage, "preparation_intent")))
+      throw new PermanentPublishError("The approved asset or this delivery changed");
     const [clock] = await db
       .select({ now: sql<Date>`clock_timestamp()` })
       .from(schema.metaPublicationStages)
@@ -118,7 +162,7 @@ export class StagedAssets implements StagedAssetProvider {
         purpose: "meta_preparation",
         stageId: stage.id,
         identity: stage.identity,
-        image: stage.input.image,
+        image: approved,
         issuedAt: new Date(now).toISOString(),
         expiresAt,
       },
@@ -130,8 +174,8 @@ export class StagedAssets implements StagedAssetProvider {
       orgId,
       adaptationId: stage.identity.adaptationId,
       attempt: stage.identity.attempt,
-      mediaId: stage.input.image.mediaId,
-      sha256: stage.input.image.sha256,
+      mediaId: approved.mediaId,
+      sha256: approved.sha256,
       purpose: "meta_preparation" as const,
     };
   }

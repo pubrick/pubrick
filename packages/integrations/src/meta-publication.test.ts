@@ -1,3 +1,4 @@
+import type { InstagramPublication } from "@pubrick/shared";
 import { guardedFetch } from "guarded-fetch";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { instagramNativeStagedPublisher } from "./instagram-native.js";
@@ -368,6 +369,85 @@ describe("Instagram native identity, permission probe and approved JPEG", () => 
     });
     expect(String(options?.body)).not.toContain("auto_publish");
     expect(String(url)).not.toContain("fixture-bearer");
+  });
+  function project(format: "carousel" | "reel"): StagedPreparation {
+    const prep = preparation("instagram_native");
+    const image = prep.input.image;
+    const capability = prep.imageCapability;
+    if (!image || !capability) throw new Error("Missing test asset");
+    delete prep.input.image;
+    delete prep.imageCapability;
+    const slide = { ...image, width: 1080 as const, height: 1350 as const };
+    const other = { ...slide, mediaId: id, sha256: "d".repeat(64) };
+    const selection: InstagramPublication =
+      format === "carousel"
+        ? { format, revision: 3, assets: [slide, other] }
+        : {
+            format,
+            revision: 4,
+            assets: [{ ...image, mimeType: "video/mp4", width: 720, height: 1280 }],
+          };
+    prep.input.instagramPublication = selection;
+    prep.mediaCapabilities = selection.assets.map((asset, index) => ({
+      ...capability,
+      mediaId: asset.mediaId,
+      sha256: asset.sha256,
+      url: `https://media.example.com/approved/${index}`,
+    }));
+    return prep;
+  }
+  it("creates child containers in reviewed order and prepares only their parent for publication", async () => {
+    const prep = project("carousel");
+    for (const id of ["31", "24", "99"]) network.mockResolvedValueOnce(response({ id }));
+    const beforePrepareRequest = vi.fn(async () => {});
+    await expect(
+      instagramNativeStagedPublisher.prepare(credentials, prep, {
+        ...igOptions,
+        beforePrepareRequest,
+      }),
+    ).resolves.toEqual({ containerId: "99" });
+    expect(network.mock.calls.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+      { image_url: prep.mediaCapabilities?.[0]?.url, is_carousel_item: true },
+      { image_url: prep.mediaCapabilities?.[1]?.url, is_carousel_item: true },
+      { media_type: "CAROUSEL", children: ["31", "24"], caption: prep.input.text },
+    ]);
+    expect(beforePrepareRequest).toHaveBeenCalledTimes(3);
+  });
+  it("stops a partial carousel when authority changes without publishing or retrying any child", async () => {
+    const prep = project("carousel");
+    network.mockResolvedValueOnce(response({ id: "31" }));
+    const beforePrepareRequest = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error("revoked"));
+    await expect(
+      instagramNativeStagedPublisher.prepare(credentials, prep, {
+        ...igOptions,
+        beforePrepareRequest,
+      }),
+    ).rejects.toBeInstanceOf(UnknownPreparationError);
+    expect(network).toHaveBeenCalledTimes(1);
+  });
+  it("rejects a reordered carousel capability list before requesting the first child", async () => {
+    const prep = project("carousel");
+    prep.mediaCapabilities?.reverse();
+    await expect(
+      instagramNativeStagedPublisher.prepare(credentials, prep, igOptions),
+    ).rejects.toBeInstanceOf(PermanentPublishError);
+    expect(network).not.toHaveBeenCalled();
+  });
+  it("prepares a Reel from the reviewed movie and waits for its own media receipt", async () => {
+    const prep = project("reel");
+    network.mockResolvedValueOnce(response({ id: "77" }));
+    await expect(
+      instagramNativeStagedPublisher.prepare(credentials, prep, igOptions),
+    ).resolves.toEqual({ containerId: "77" });
+    expect(JSON.parse(String(network.mock.calls[0]?.[1]?.body))).toEqual({
+      video_url: prep.mediaCapabilities?.[0]?.url,
+      media_type: "REELS",
+      caption: prep.input.text,
+    });
+    expect(network).toHaveBeenCalledTimes(1);
   });
   it.each([
     "missing",
