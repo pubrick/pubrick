@@ -18,14 +18,12 @@ it("refuses a cross-site form without the studio marker before reaching the API"
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("forwards the exact selected adaptation and preserves an upstream stale-version refusal", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(
-      new Response('{"code":"version_changed"}', {
-        status: 409,
-        headers: { "set-cookie": "unrelated=value", "content-type": "application/json" },
-      }),
-    );
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response('{"code":"version_changed"}', {
+      status: 409,
+      headers: { "set-cookie": "unrelated=value", "content-type": "application/json" },
+    }),
+  );
   vi.stubGlobal("fetch", fetcher);
   const request = new Request("https://pubrick.example/api/preview", {
     method: "POST",

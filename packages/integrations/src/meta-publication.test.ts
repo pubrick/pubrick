@@ -409,7 +409,7 @@ describe("Instagram native identity, permission probe and approved JPEG", () => 
     expect(network.mock.calls.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
       { image_url: prep.mediaCapabilities?.[0]?.url, is_carousel_item: true },
       { image_url: prep.mediaCapabilities?.[1]?.url, is_carousel_item: true },
-      { media_type: "CAROUSEL", children: ["31", "24"], caption: prep.input.text },
+      { media_type: "CAROUSEL", children: "31,24", caption: prep.input.text },
     ]);
     expect(beforePrepareRequest).toHaveBeenCalledTimes(3);
   });

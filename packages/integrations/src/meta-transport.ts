@@ -60,7 +60,7 @@ export async function metaRequest(
   path: string,
   accessToken: string,
   phase: Phase,
-  params: URLSearchParams | Record<string, string | boolean | string[]>,
+  params: URLSearchParams | Record<string, string | boolean>,
   options?: StagedPublisherOptions,
 ): Promise<unknown> {
   if (!OFFICIAL_ORIGINS.has(origin))

@@ -127,7 +127,7 @@ function mediaUrl(
 
 async function createContainer(
   saved: InstagramNativeCredentials,
-  fields: Record<string, string | string[] | boolean>,
+  fields: Record<string, string | boolean>,
   options?: StagedPublisherOptions,
 ): Promise<string> {
   await options?.beforePrepareRequest?.();
@@ -280,7 +280,7 @@ export const instagramNativeStagedPublisher: StagedPublisher<InstagramNativeCred
       }
       const parent = await createContainer(
         saved,
-        { media_type: "CAROUSEL", children, caption: text },
+        { media_type: "CAROUSEL", children: children.join(","), caption: text },
         options,
       );
       if (children.includes(parent))

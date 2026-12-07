@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Publish approved Instagram carousels and Reels to a connected professional account. Review the rendered files, slide order and destination before posting or scheduling. The existing manual exports remain available.
+
 - Prepare a [Reel or Story sequence](docs/instagram-studio.md) from saved source text, brand photos and clips. Edit shot directions, subtitles and duration, then export finished portrait media for manual posting.
 
 - Create an editable Instagram carousel from a saved post, add brand photos and export 2–10 portrait JPEGs with a caption for manual posting. [Try the ceramics example](docs/examples/instagram-carousel/README.md).

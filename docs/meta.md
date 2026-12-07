@@ -9,15 +9,23 @@ connecting a native account never converts them or changes their history.
 | Destination | Reviewed format | Initial limits |
 | --- | --- | --- |
 | Threads | Text | 1–500 characters |
-| Instagram automatic | One JPEG, optional caption | At most 8 MB; width 320–1440 px; aspect ratio 4:5–1.91:1; sRGB; caption ≤2200 characters, ≤30 `#` and ≤20 `@` markers |
+| Instagram automatic · photo | One JPEG and optional caption | Up to 8 MB, 320–1440 px wide, aspect ratio 4:5–1.91:1 |
+| Instagram automatic · carousel | 2–10 rendered JPEG slides in the saved order | Each slide is 1080 × 1350 and up to 8 MB |
+| Instagram automatic · Reel | One rendered portrait MP4 with its saved caption | 720 × 1280, H.264/AAC, 3–150 seconds, up to 96 MiB |
 | Facebook Page | Text | 1–4096 characters (Pubrick's current saved-text limit) |
 
-Video, carousels and article images are not supported by these native modes yet.
-For manual Instagram posting, open a saved post to [export a carousel](examples/instagram-carousel/README.md) or [prepare a Reel or Story sequence](instagram-studio.md).
-Pubrick refuses unsupported attachments before approval and again in the worker;
-it never publishes a text substitute for an approved image. Uploaded images are
-normalized before preview. An image outside Instagram's supported dimensions
-must be replaced with a suitable image and reviewed again.
+Instagram captions allow up to 2200 characters, 30 hashtag markers and 20 mention markers. Pubrick renders carousel text into the slides and on-screen Reel text into the video before review. Stories use the [manual export](instagram-studio.md).
+
+## Prepare and publish from the editor
+
+1. Connect the brand’s **Instagram · automatic** professional account and select that channel when creating the post. A post may also have destinations with their own media.
+2. Open **Instagram carousel** or **Reels and Stories** on the saved post. Edit and save the project. Select the destination under **Instagram account**, then choose **Prepare for approval**. This saves the finished media and caption for that destination.
+3. In the channel preview, check the account and caption. Inspect the numbered slides or play the finished Reel. Saving a newer project version makes the previous preparation stale. Prepare it again and review the new preview.
+4. Choose **Publish now** or schedule the reviewed post. Once Instagram confirms publication, the channel’s delivery record contains the published media ID. Only the carousel parent or the finished Reel can produce that receipt.
+
+For a single photo, use the post’s cover and ordinary channel approval. To switch a prepared carousel or Reel back to that flow, choose **Use single photo instead**, then review the cover and caption. For a manual Instagram destination, [download a carousel](examples/instagram-carousel/README.md) or [transfer a Reel or Stories](instagram-studio.md).
+
+Workspace editors can review the prepared formats in the content editor and authenticated batch review. Guest links for these formats are a later roadmap milestone. If an earlier guest link exists on the post, its previous decision becomes stale after preparation. The workspace owner can revoke the link before continuing with internal approval.
 
 ## Configure a server
 
@@ -81,10 +89,9 @@ checkpoints. Readiness does not create another attempt. The worker rechecks
 the saved content, destination, credential generation, application and live job
 authority before preparation and final publication.
 
-Instagram receives an encrypted, purpose-bound image capability for the exact
-approved JPEG. It expires within five minutes and the preparation deadline.
-Every fetch checks tenant, stage, attempt, parents, current generation, reviewed
-body and image hash. The private media library stays authenticated.
+Instagram receives a short-lived URL for each exact approved asset. Fetches check the stage, attempt, tenant, destination, credentials, saved revision and file identity. Reel downloads support range requests. The private media library stays authenticated.
+
+For carousels, Pubrick creates a private container for each JPEG and supplies their IDs in order when creating the parent. For Reels, it supplies the rendered MP4 to a Reel container. The worker retains the parent or Reel container, polls its status and asks Instagram to publish only after readiness. An interrupted or uncertain preparation requires explicit recovery. A newly edited project cannot reuse an old approval.
 
 A container ID is **not** a published post ID. The content screen lists retained
 preparation phases and their container IDs separately from publication receipts.
@@ -102,6 +109,8 @@ overwrite a newer human resolution. Publishing a container never retries
 automatically after an uncertain answer.
 
 ## Protocol references and acceptance
+
+The carousel parent receives the ordered child container IDs as one comma-separated string. For native Reels, the encoder places the MP4 metadata before the media and omits edit lists. See [Instagram content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing) and [Meta’s Reel specifications](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media#reels-specs).
 
 Provider research and exact official references are recorded in
 [the Meta lifecycle specification](specs/0026-meta-publication-lifecycle.md),
