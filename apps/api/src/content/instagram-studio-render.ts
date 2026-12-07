@@ -28,6 +28,13 @@ export class InstagramStudioRenderBusyError extends Error {
   }
 }
 
+export class InstagramStudioTextOverflowError extends Error {
+  constructor(readonly shotNumber: number) {
+    super(`Shot ${shotNumber} text does not fit. Shorten it or remove line breaks.`);
+    this.name = "InstagramStudioTextOverflowError";
+  }
+}
+
 async function ffmpeg(job: Job, args: string[]) {
   job.signal.throwIfAborted();
   await run(
@@ -89,7 +96,7 @@ async function probeVideo(job: Job, shot: Shot) {
   return { video: `0:${video.index}`, audio: streams.find((s) => s.codec_type === "audio")?.index };
 }
 
-async function makeCaptionPanel(job: Job, text: string, stem: string) {
+async function makeCaptionPanel(job: Job, text: string, shotNumber: number) {
   if (!text.trim()) return null;
   const padding = 22;
   for (const size of [42, 36, 32]) {
@@ -107,7 +114,7 @@ async function makeCaptionPanel(job: Job, text: string, stem: string) {
       .png()
       .toBuffer({ resolveWithObject: true });
     if (label.info.height > 270 || label.info.width > 560) continue;
-    const name = join(job.dir, `panel-${stem}.png`);
+    const name = join(job.dir, `panel-${shotNumber}.png`);
     await sharp({
       create: {
         width: label.info.width + 2 * padding,
@@ -121,10 +128,11 @@ async function makeCaptionPanel(job: Job, text: string, stem: string) {
       .toFile(name);
     return name;
   }
-  throw new Error("Shot text does not fit. Shorten it or remove line breaks.");
+  throw new InstagramStudioTextOverflowError(shotNumber);
 }
 
-async function renderShot(job: Job, shot: Shot, stem: string, format: Input["format"]) {
+async function renderShot(job: Job, shot: Shot, shotNumber: number, format: Input["format"]) {
+  const stem = String(shotNumber).padStart(2, "0");
   const source = await lstat(shot.filePath);
   if (
     !isAbsolute(shot.filePath) ||
@@ -136,7 +144,7 @@ async function renderShot(job: Job, shot: Shot, stem: string, format: Input["for
   const still = format === "stories" && shot.kind === "image";
   const { video, audio } =
     shot.kind === "video" ? await probeVideo(job, shot) : { video: "0:v:0", audio: undefined };
-  const panel = await makeCaptionPanel(job, shot.text, stem);
+  const panel = await makeCaptionPanel(job, shot.text, shotNumber);
   const duration = String(shot.durationSeconds);
   const inputs = [
     ...mediaInput(shot),
@@ -162,14 +170,16 @@ async function renderShot(job: Job, shot: Shot, stem: string, format: Input["for
   // Crop at input resolution, before scaling, so a panoramic image never
   // produces a giant intermediate frame. Retain the source's display aspect.
   const filters = [
-    `[${video}]setpts=PTS-STARTPTS,crop=w='min(iw,ih*9/16/sar)':h='min(ih,iw*sar*16/9)',scale=${FRAME.width}:${FRAME.height},setsar=1,fps=24,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},format=yuv420p[${panel ? "base" : "v"}]`,
+    `[${video}]crop=w='min(iw,ih*9/16/sar)':h='min(ih,iw*sar*16/9)',scale=${FRAME.width}:${FRAME.height},setsar=1,fps=24:start_time=0,tpad=stop_mode=clone:stop_duration=${duration},trim=duration=${duration},format=yuv420p[${panel ? "base" : "v"}]`,
   ];
   if (panel) filters.push("[base][1:v]overlay=x=(main_w-overlay_w)/2:y=main_h-210-overlay_h[v]");
+  // Keep the demuxer's common timeline. Resampling fills a delayed audio
+  // start with silence; independently resetting its timestamps would erase the edit.
   if (!still)
     filters.push(
       audio === undefined
         ? `anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[a]`
-        : `[0:${audio}]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a]`,
+        : `[0:${audio}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a]`,
     );
   const name = still ? `${stem}.jpg` : format === "stories" ? `${stem}.mp4` : `part-${stem}.mkv`;
   const codec = still
@@ -310,7 +320,7 @@ export async function exportInstagramStudio(input: Input, outputDirectory: strin
     const parts: string[] = [];
     for (const [index, shot] of input.shots.entries()) {
       signal.throwIfAborted();
-      parts.push(await renderShot(job, shot, String(index + 1).padStart(2, "0"), input.format));
+      parts.push(await renderShot(job, shot, index + 1, input.format));
     }
     const names = input.format === "reel" ? await assembleReel(job, parts, input.shots) : parts;
     await writeFile(join(staging, "caption.txt"), input.caption);

@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { exportInstagramStudio, InstagramStudioRenderBusyError } from "./instagram-studio-render";
+import {
+  exportInstagramStudio,
+  InstagramStudioRenderBusyError,
+  InstagramStudioTextOverflowError,
+} from "./instagram-studio-render";
 
 function fail(message: string): never {
   throw new Error(message);
@@ -43,6 +47,34 @@ async function pixel(file: string, second: number, left: number, top: number) {
     { encoding: "buffer" },
   );
   return [...stdout.subarray(0, 3)];
+}
+
+async function signalPeak(file: string, second: number) {
+  const { stdout } = await run(
+    "ffmpeg",
+    [
+      "-v",
+      "error",
+      "-ss",
+      String(second),
+      "-i",
+      file,
+      "-t",
+      "0.2",
+      "-map",
+      "0:a:0",
+      "-ac",
+      "1",
+      "-f",
+      "s16le",
+      "pipe:1",
+    ],
+    { encoding: "buffer" },
+  );
+  let peak = 0;
+  for (let i = 0; i + 1 < stdout.length; i += 2)
+    peak = Math.max(peak, Math.abs(stdout.readInt16LE(i)));
+  return peak;
 }
 
 beforeAll(async () => {
@@ -113,30 +145,7 @@ describe("Instagram Studio portable export", () => {
       [1.2, false],
       [2.2, true],
     ] as const) {
-      const { stdout } = await run(
-        "ffmpeg",
-        [
-          "-v",
-          "error",
-          "-ss",
-          String(t),
-          "-i",
-          file,
-          "-t",
-          "0.2",
-          "-map",
-          "0:a:0",
-          "-ac",
-          "1",
-          "-f",
-          "s16le",
-          "pipe:1",
-        ],
-        { encoding: "buffer" },
-      );
-      let peak = 0;
-      for (let i = 0; i + 1 < stdout.length; i += 2)
-        peak = Math.max(peak, Math.abs(stdout.readInt16LE(i)));
+      const peak = await signalPeak(file, t);
       expect(loud ? peak > 100 : peak < 10).toBe(true);
     }
     expect(await readFile(join(out, "caption.txt"), "utf8")).toBe("陶器\nStudio");
@@ -152,6 +161,61 @@ describe("Instagram Studio portable export", () => {
       if (Math.min(data[i] ?? 0, data[i + 1] ?? 0, data[i + 2] ?? 0) > 210) light++;
     expect(light).toBeGreaterThan(30);
   }, 30000);
+  it("keeps a soundtrack edit that starts half a second after the first frame", async () => {
+    const source = join(root, "delayed.mp4");
+    await run("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=red:s=64x64:r=24",
+      "-itsoffset",
+      "0.5",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=600:sample_rate=48000",
+      "-t",
+      "1",
+      "-c:v",
+      "libx264",
+      "-c:a",
+      "aac",
+      source,
+    ]);
+    const out = join(root, "delayed");
+    await mkdir(out);
+    await exportInstagramStudio(
+      {
+        format: "reel",
+        caption: "",
+        shots: [{ kind: "video", filePath: source, durationSeconds: 1, text: "" }],
+      },
+      out,
+    );
+    const file = join(out, "reel.mp4");
+    expect(await signalPeak(file, 0.12)).toBeLessThan(10);
+    expect(await signalPeak(file, 0.7)).toBeGreaterThan(100);
+  });
+
+  it("identifies which shot exceeded the legible text area", async () => {
+    const out = join(root, "overflow");
+    await mkdir(out);
+    const shot = reelShots()[0] ?? fail("missing test shot");
+    const result = exportInstagramStudio(
+      {
+        format: "stories",
+        caption: "",
+        shots: [shot, { ...shot, text: Array(40).fill("a").join("\n") }],
+      },
+      out,
+    );
+    await expect(result).rejects.toBeInstanceOf(InstagramStudioTextOverflowError);
+    await expect(result).rejects.toMatchObject({ shotNumber: 2 });
+    expect(await readdir(out)).toEqual([]);
+  });
+
   it("exports a still Story and a moving Story in order", async () => {
     const jpg = join(root, "photo.jpg");
     await sharp({ create: { width: 720, height: 450, channels: 3, background: "blue" } })
