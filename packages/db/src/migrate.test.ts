@@ -406,6 +406,15 @@ const PINNED_COLUMNS: ReadonlyArray<{ table: string; column: string; bogus: stri
  * number two lists happen to have summed to once.
  */
 const NON_ENUM_CHECKS = [
+  "instagram_studios_revision_check",
+  "instagram_studios_caption_check",
+  "instagram_studio_shots_position_check",
+  "instagram_studio_shots_text_check",
+  "instagram_studio_shots_direction_check",
+  "instagram_studio_shots_duration_check",
+  // New format enums belong to tables added after the historical seed.
+  "instagram_studios_format_check",
+  "instagram_studio_shots_format_check",
   "instagram_carousels_revision_check",
   "instagram_carousels_caption_check",
   "instagram_carousel_slides_position_check",
