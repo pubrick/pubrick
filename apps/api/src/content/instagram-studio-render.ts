@@ -189,6 +189,8 @@ async function renderShot(job: Job, shot: Shot, shotNumber: number, format: Inpu
         "[a]",
         "-c:v",
         "libx264",
+        // Avoid a video decode delay which an edit list would normally hide.
+        ...(format === "reel" ? ["-bf", "0"] : []),
         "-preset",
         "veryfast",
         "-crf",
@@ -264,6 +266,9 @@ async function assembleReel(job: Job, parts: string[], shots: Shot[]) {
     "128k",
     "-movflags",
     "+faststart",
+    // Instagram ingest requires contiguous tracks without MP4 edit lists.
+    "-use_editlist",
+    "0",
     "-threads",
     "2",
     "reel.mp4",
