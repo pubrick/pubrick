@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_BODY_LENGTH } from "./dto/content.js";
+import { MAX_BODY_LENGTH } from "./dto/text.js";
 
 /** Native destinations that prepare containers before final publication. */
 export const META_STAGED_PLATFORM_IDS = ["threads", "instagram_native"] as const;
