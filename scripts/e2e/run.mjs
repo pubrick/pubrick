@@ -118,6 +118,7 @@ async function runBrowserJourney() {
       "scripts/e2e/batch-review-journey.spec.ts",
       "scripts/e2e/instagram-carousel-journey.spec.ts",
       "scripts/e2e/instagram-studio-journey.spec.ts",
+      "scripts/e2e/instagram-native-journey.spec.ts",
       "--config=scripts/e2e/playwright.config.ts",
       ...(selectedJourneys ? ["--grep", selectedJourneys] : []),
     ],

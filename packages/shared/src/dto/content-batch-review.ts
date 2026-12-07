@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { instagramPublicationSchema } from "../meta-publication.js";
 import { PLATFORM_IDS } from "./channels.js";
 import { API_ERROR_CODES } from "./errors.js";
 
@@ -38,6 +39,7 @@ export const contentBatchReviewItemSchema = z.strictObject({
       name: z.string(),
       platform: z.enum(PLATFORM_IDS),
       connectionTarget: z.string().nullable(),
+      instagramPublication: instagramPublicationSchema.optional(),
       /** Exact stored channel override or inherited master, as loaded by the worker. */
       body: z.string(),
       hashtags: z.array(z.string()),

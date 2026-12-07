@@ -26,6 +26,21 @@ const reelShots = () =>
     durationSeconds: 1,
   }));
 
+// Walk atom headers: text inside encoded media can contain any four characters.
+function boxes(bytes: Buffer): { type: string; payload: Buffer }[] {
+  const values = [];
+  for (let offset = 0; offset < bytes.length; ) {
+    const size = bytes.readUInt32BE(offset);
+    if (size < 8 || offset + size > bytes.length) throw new Error("Invalid MP4 atom size");
+    values.push({
+      type: bytes.toString("ascii", offset + 4, offset + 8),
+      payload: bytes.subarray(offset + 8, offset + size),
+    });
+    offset += size;
+  }
+  return values;
+}
+
 async function pixel(file: string, second: number, left: number, top: number) {
   const { stdout } = await run(
     "ffmpeg",
@@ -119,6 +134,16 @@ describe("Instagram Studio portable export", () => {
       "reel.mp4",
     ]);
     const file = join(out, "reel.mp4");
+    const atoms = boxes(await readFile(file));
+    expect(atoms.map((a) => a.type).filter((type) => type === "moov" || type === "mdat")).toEqual([
+      "moov",
+      "mdat",
+    ]);
+    const moov = atoms.find((a) => a.type === "moov") ?? fail("Missing movie atom");
+    const tracks = boxes(moov.payload).filter((a) => a.type === "trak");
+    expect(tracks).toHaveLength(2);
+    for (const track of tracks)
+      expect(boxes(track.payload).map((a) => a.type)).not.toContain("edts");
     const probe = JSON.parse(
       (await run("ffprobe", ["-v", "error", "-show_streams", "-show_format", "-of", "json", file]))
         .stdout,
@@ -135,7 +160,15 @@ describe("Instagram Studio portable export", () => {
         expect.objectContaining({ codec_name: "aac", channels: 2 }),
       ]),
     );
-    expect(Number(probe.format.duration)).toBeCloseTo(3, 1);
+    const videoTrack = probe.streams.find((s: { codec_type: string }) => s.codec_type === "video");
+    const audioTrack = probe.streams.find((s: { codec_type: string }) => s.codec_type === "audio");
+    // Disabling edit lists must not shift one track by the H.264 reorder delay.
+    // The AAC encoder needs at most one 1024-sample packet of priming.
+    const aacPacket = 1024 / 48000;
+    expect(
+      Math.abs(Number(videoTrack.start_time) - Number(audioTrack.start_time)),
+    ).toBeLessThanOrEqual(aacPacket + 0.001);
+    expect(Math.abs(Number(probe.format.duration) - 3)).toBeLessThanOrEqual(aacPacket + 0.001);
     for (const i of [0, 1, 2]) {
       const values = await pixel(file, i + 0.85, 180, 320);
       expect(values[i]).toBe(Math.max(...values));

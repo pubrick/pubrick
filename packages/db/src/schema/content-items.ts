@@ -2,6 +2,7 @@ import {
   ADAPTATION_STATUSES,
   CONTENT_ORIGINS,
   CONTENT_STATUSES,
+  type InstagramPublication,
   PUBLICATION_STATUSES,
   PUBLISH_FAILURE_REASONS,
   TELEGRAM_FOLLOWUP_OUTCOMES,
@@ -178,6 +179,7 @@ export const adaptations = pgTable(
       .references(() => channels.id, { onDelete: "cascade" }),
     /** Per-channel override; falls back to the content item body when null. */
     body: text("body"),
+    instagramPublication: jsonb("instagram_publication").$type<InstagramPublication>(),
     /** Normalized channel tags; the canonical body includes their final suffix. */
     hashtags: text("hashtags").array().notNull().default([]),
     /** Editorial suggestion only; never appended to the sent body. */
@@ -314,6 +316,10 @@ export const adaptations = pgTable(
      * this value set, and a status outside the set would sit inside the
      * predicate meaning nothing anybody wrote down.
      */
+    check(
+      "adaptations_instagram_publication_check",
+      sql`${t.instagramPublication} is null or public.pubrick_valid_instagram_publication(${t.instagramPublication})`,
+    ),
     enumCheck("adaptations_status_check", t.status, ADAPTATION_STATUSES),
     enumCheck("adaptations_origin_check", t.origin, CONTENT_ORIGINS),
     /**

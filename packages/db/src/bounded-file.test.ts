@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readBoundedFile } from "./bounded-file.js";
+import { readBoundedFile, readVerifiedFileRange } from "./bounded-file.js";
 
 describe("bounded regular storage files", () => {
   let directory: string;
@@ -21,6 +22,21 @@ describe("bounded regular storage files", () => {
     expect(await readBoundedFile(file, 3, 3)).toEqual(Buffer.from([0, 128, 255]));
   });
 
+  it("verifies bytes outside the selected range and keeps the selected bytes from the same read", async () => {
+    const file = path.join(directory, "reel.mp4");
+    const bytes = Buffer.alloc(130_000, 41);
+    bytes[65536] = 99;
+    await writeFile(file, bytes);
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const read = (range: { start: number; end: number } | null) =>
+      readVerifiedFileRange(file, bytes.length, bytes.length, digest, range);
+    expect(await read({ start: 65535, end: 65537 })).toEqual(bytes.subarray(65535, 65538));
+    expect(await read(null)).toHaveLength(0);
+    bytes[0] = 29;
+    await writeFile(file, bytes);
+    await expect(read({ start: 65535, end: 65537 })).rejects.toThrow("unavailable");
+    await expect(read(null)).rejects.toThrow("unavailable");
+  });
   it.each([0, -1, 1.5, 4])("refuses invalid or excessive expected length %s", async (length) => {
     await expect(readBoundedFile(path.join(directory, "absent.jpg"), length, 3)).rejects.toThrow(
       "Stored file is unavailable",

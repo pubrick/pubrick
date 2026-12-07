@@ -65,6 +65,7 @@
  */
 export const API_ERROR_CODES = [
   "content_meta_invalid",
+  "instagram_review_in_editor",
   "meta_preparation_changed",
   "meta_preparation_authority_changed",
   "meta_preparation_not_found",

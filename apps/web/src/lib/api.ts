@@ -185,6 +185,7 @@ const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   content_media_unsupported: "content_media_unsupported",
   content_media_invalid: "content_media_invalid",
   content_meta_invalid: "content_meta_invalid",
+  instagram_review_in_editor: "instagram_review_in_editor",
   meta_preparation_changed: "meta_preparation_changed",
   meta_preparation_authority_changed: "meta_preparation_authority_changed",
   meta_preparation_not_found: "meta_preparation_not_found",

@@ -6,6 +6,7 @@ import type {
   ContentReuseAttribution,
   DeliveryAssertion,
   DraftRevisionProposal,
+  InstagramPublication,
   RichBody,
   StoredRunInput,
 } from "@pubrick/shared";
@@ -38,6 +39,7 @@ import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { FeedEntryAction } from "@/components/feed-controls";
 import { InstagramCarousel } from "@/components/instagram-carousel";
+import { InstagramPublicationPreview } from "@/components/instagram-publication-preview";
 import { InstagramStudio } from "@/components/instagram-studio";
 import { MediaLibrary } from "@/components/media-library";
 import { MetaPreparations } from "@/components/meta-preparations";
@@ -92,13 +94,21 @@ import { SourceStrip } from "./source-strip";
 import { buildVcPackage, vcPackageBlob } from "./vc-package";
 import { VersionHistory } from "./version-history";
 
-type Channel = { id: string; platform: string; name: string };
+type Channel = {
+  id: string;
+  platform: string;
+  name: string;
+  connection?: { account: string | null } | null;
+  connectionTarget?: string | null;
+};
 
 type Adaptation = {
   id: string;
   contentItemId: string;
   channelId: string;
   body: string | null;
+  instagramPublication?: InstagramPublication | null;
+  instagramProjectRevision?: number | null;
   hashtags: string[];
   cta: string | null;
   status: AdaptationStatus;
@@ -2008,6 +2018,20 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
   function reviewPreview(adaptation: Adaptation, currentItem: ContentItem) {
     const channel = channels.find((c) => c.id === adaptation.channelId);
+    if (adaptation.instagramPublication) {
+      return (
+        <InstagramPublicationPreview
+          publication={adaptation.instagramPublication}
+          caption={adaptation.body ?? ""}
+          account={
+            channel?.connection?.account ??
+            channel?.connectionTarget ??
+            channelLabel(adaptation.channelId)
+          }
+          stale={adaptation.instagramProjectRevision !== adaptation.instagramPublication.revision}
+        />
+      );
+    }
     const override =
       overrideDrafts[adaptation.id] ??
       (adaptation.body === null ? "" : stripHashtagSuffix(adaptation.body, adaptation.hashtags));
@@ -2322,6 +2346,54 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
       );
     })
     .map((adaptation) => adaptation.id);
+  const nativeDestinations = item.adaptations.flatMap((a) => {
+    const c = channels.find((c) => c.id === a.channelId);
+    if (
+      c?.platform !== "instagram_native" ||
+      !["pending", "failed"].includes(a.deliveryOutcome) ||
+      !canEditChannel(item, a) ||
+      dirtyAdaptationIds.includes(a.id)
+    )
+      return [];
+    return [
+      {
+        id: a.id,
+        name: c.connection?.account ? `${c.name} · ${c.connection.account}` : c.name,
+        revision: a.instagramPublication?.revision,
+        expectedAssetId: a.instagramPublication?.assets[0]?.mediaId ?? null,
+        format: a.instagramPublication?.format,
+        expectedBody: a.body,
+        expectedCta: a.cta,
+        expectedHashtags: a.hashtags,
+      },
+    ];
+  });
+  async function preparedInstagram(adaptationId: string, caption: string | null) {
+    const current = nativeDestinations.find((d) => d.id === adaptationId);
+    if (current) {
+      const before =
+        current.expectedBody === null
+          ? ""
+          : stripHashtagSuffix(current.expectedBody, current.expectedHashtags);
+      setOverrideDrafts((d) =>
+        (d[adaptationId] ?? "") === before ? { ...d, [adaptationId]: caption ?? "" } : d,
+      );
+      setTagDrafts((d) =>
+        (d[adaptationId] ?? "") === current.expectedHashtags.join(", ")
+          ? { ...d, [adaptationId]: "" }
+          : d,
+      );
+      setCtaDrafts((d) =>
+        (d[adaptationId] ?? "") === (current.expectedCta ?? "") ? { ...d, [adaptationId]: "" } : d,
+      );
+      rawBodyBaselines.current[adaptationId] = caption;
+      bodyBaselines.current[adaptationId] = caption ?? "";
+      tagBaselines.current[adaptationId] = [];
+      ctaBaselines.current[adaptationId] = null;
+    }
+    setSelectedAdaptationId(adaptationId);
+    await reload();
+  }
 
   const approvalSaveBusy = bodySaveBusy || Object.values(overrideSaveBusy).some(Boolean);
   const approvalEditsPending =
@@ -2758,6 +2830,9 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
           <InstagramCarousel
             key={item.id}
             contentId={item.id}
+            destinations={nativeDestinations}
+            onPrepared={preparedInstagram}
+            onSaved={nativeDestinations.length ? reload : undefined}
             brandId={item.brandId}
             title={item.title}
             body={item.body}
@@ -2765,6 +2840,9 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
           <InstagramStudio
             key={`studio-${item.id}`}
             contentId={item.id}
+            destinations={nativeDestinations}
+            onPrepared={preparedInstagram}
+            onSaved={nativeDestinations.length ? reload : undefined}
             brandId={item.brandId}
             title={item.title}
             body={item.body}
@@ -2964,227 +3042,236 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
                 {tc(`adaptationStatus.${a.deliveryOutcome}`)}
               </StatusBadge>
             </div>
-            {composerStatus(adaptationComposerState(a), { adaptationId: a.id })}
-            <DimmedTextarea
-              /*
-               * Named for a screen reader, which the placeholder above it was
-               * not doing: a placeholder is the field's hint, it disappears the
-               * moment there is text in it, and a field whose only name is the
-               * hint has no name at all once it is filled in. The visible
-               * heading is the channel; the name says what the field does to
-               * it.
-               */
-              aria-label={t("overrideLabel", { channel: channelLabel(a.channelId) })}
-              value={overrideDrafts[a.id] ?? ""}
-              onChange={(value) => setOverrideDrafts({ ...overrideDrafts, [a.id]: value })}
-              disabled={
-                isArchived ||
-                (reloadComposerBusy &&
-                  typeof reloadComposerTarget === "object" &&
-                  reloadComposerTarget?.adaptationId === a.id)
-              }
-              /*
-               * This adaptation's OWN `ai` versions. Not the item's, and not
-               * every adaptation's joined together: a human who wrote the same
-               * words for a channel the model never adapted would see their
-               * own sentences painted as the model's — the one direction
-               * provenance may not fail in.
-               */
-              aiVersions={item.aiVersionBodies.adaptations[a.id] ?? NO_AI_VERSIONS}
-              dimmed={lens}
-              placeholder={t("overridePlaceholder")}
-              /*
-               * The counter drops to what this platform accepts; the cap does
-               * not follow it down (provenance-lens design §6). An override already longer
-               * than the platform limit has to stay editable, or it is
-               * unfixable forever.
-               */
-              displayLimit={previewLimit(a.channelId)}
-              maxLength={Math.max(MAX_BODY_LENGTH, overrideLimit(a.channelId))}
-              showCount
-              rows={4}
-            />
-            <Advanced
-              label={t("channelMetadata")}
-              dirty={
-                (tagDrafts[a.id] ?? "") !== a.hashtags.join(", ") ||
-                (ctaDrafts[a.id] ?? "") !== (a.cta ?? "")
-              }
-              className="mt-3"
-            >
-              <div className="space-y-3">
-                <Input
-                  label={t("hashtagsLabel")}
-                  value={tagDrafts[a.id] ?? ""}
-                  onChange={(event) =>
-                    setTagDrafts((current) => ({ ...current, [a.id]: event.target.value }))
+            {a.instagramPublication ? (
+              <>
+                {reviewPreview(a, item)}
+                <p className="text-sm text-fg-secondary">{t("instagramCaptionInProject")}</p>
+              </>
+            ) : (
+              <>
+                {composerStatus(adaptationComposerState(a), { adaptationId: a.id })}
+                <DimmedTextarea
+                  /*
+                   * Named for a screen reader, which the placeholder above it was
+                   * not doing: a placeholder is the field's hint, it disappears the
+                   * moment there is text in it, and a field whose only name is the
+                   * hint has no name at all once it is filled in. The visible
+                   * heading is the channel; the name says what the field does to
+                   * it.
+                   */
+                  aria-label={t("overrideLabel", { channel: channelLabel(a.channelId) })}
+                  value={overrideDrafts[a.id] ?? ""}
+                  onChange={(value) => setOverrideDrafts({ ...overrideDrafts, [a.id]: value })}
+                  disabled={
+                    isArchived ||
+                    (reloadComposerBusy &&
+                      typeof reloadComposerTarget === "object" &&
+                      reloadComposerTarget?.adaptationId === a.id)
                   }
-                  placeholder={t("hashtagsPlaceholder")}
-                  disabled={isArchived || !canEditChannel(item, a)}
+                  /*
+                   * This adaptation's OWN `ai` versions. Not the item's, and not
+                   * every adaptation's joined together: a human who wrote the same
+                   * words for a channel the model never adapted would see their
+                   * own sentences painted as the model's — the one direction
+                   * provenance may not fail in.
+                   */
+                  aiVersions={item.aiVersionBodies.adaptations[a.id] ?? NO_AI_VERSIONS}
+                  dimmed={lens}
+                  placeholder={t("overridePlaceholder")}
+                  /*
+                   * The counter drops to what this platform accepts; the cap does
+                   * not follow it down (provenance-lens design §6). An override already longer
+                   * than the platform limit has to stay editable, or it is
+                   * unfixable forever.
+                   */
+                  displayLimit={previewLimit(a.channelId)}
+                  maxLength={Math.max(MAX_BODY_LENGTH, overrideLimit(a.channelId))}
+                  showCount
+                  rows={4}
                 />
-                <Input
-                  label={t("ctaLabel")}
-                  value={ctaDrafts[a.id] ?? ""}
-                  onChange={(event) =>
-                    setCtaDrafts((current) => ({ ...current, [a.id]: event.target.value }))
+                <Advanced
+                  label={t("channelMetadata")}
+                  dirty={
+                    (tagDrafts[a.id] ?? "") !== a.hashtags.join(", ") ||
+                    (ctaDrafts[a.id] ?? "") !== (a.cta ?? "")
                   }
-                  maxLength={500}
-                  disabled={isArchived || !canEditChannel(item, a)}
-                />
-                <p className="text-xs text-fg-tertiary">{t("ctaEditorialOnly")}</p>
-                {a.body === null &&
-                  (normalizeHashtags((tagDrafts[a.id] ?? "").split(",")).length > 0 ||
-                    (ctaDrafts[a.id] ?? "").trim()) && (
-                    <p className="text-xs text-fg-tertiary">{t("channelCopyHint")}</p>
-                  )}
-              </div>
-            </Advanced>
-            {reviewPreview(a, item)}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => saveOverride(a.id)}
-                className="min-h-11"
-                disabled={isArchived || overrideSaveBusy[a.id] || reloadComposerBusy}
-              >
-                {t("saveOverride")}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => proposeReadapt(a.id)}
-                className="min-h-11"
-                disabled={
-                  readaptBusy !== null ||
-                  draftMoved ||
-                  (overrideDrafts[a.id] ?? "") !==
-                    (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags)) ||
-                  !canEditChannel(item, a)
-                }
-              >
-                {readaptBusy === a.id ? t("readaptWorking") : t("readaptAction")}
-              </Button>
-            </div>
-            {(draftMoved ||
-              (overrideDrafts[a.id] ?? "") !==
-                (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))) && (
-              <p className="mt-2 text-sm text-fg-tertiary">{t("readaptSaveFirst")}</p>
-            )}
-            {!canEditChannel(item, a) && (
-              <p className="mt-2 text-sm text-fg-tertiary">{t("versionPinned")}</p>
-            )}
-            {(item.adaptationProposals ?? [])
-              .filter((p) => p.adaptationId === a.id)
-              .map((p) => {
-                const stale = p.masterBody !== item.body || p.previousBody !== a.body;
-                return (
-                  <section
-                    key={p.id}
-                    aria-label={t("readaptSuggestion")}
-                    className="mt-4 rounded-md border border-border-soft bg-bg-sunken p-4"
+                  className="mt-3"
+                >
+                  <div className="space-y-3">
+                    <Input
+                      label={t("hashtagsLabel")}
+                      value={tagDrafts[a.id] ?? ""}
+                      onChange={(event) =>
+                        setTagDrafts((current) => ({ ...current, [a.id]: event.target.value }))
+                      }
+                      placeholder={t("hashtagsPlaceholder")}
+                      disabled={isArchived || !canEditChannel(item, a)}
+                    />
+                    <Input
+                      label={t("ctaLabel")}
+                      value={ctaDrafts[a.id] ?? ""}
+                      onChange={(event) =>
+                        setCtaDrafts((current) => ({ ...current, [a.id]: event.target.value }))
+                      }
+                      maxLength={500}
+                      disabled={isArchived || !canEditChannel(item, a)}
+                    />
+                    <p className="text-xs text-fg-tertiary">{t("ctaEditorialOnly")}</p>
+                    {a.body === null &&
+                      (normalizeHashtags((tagDrafts[a.id] ?? "").split(",")).length > 0 ||
+                        (ctaDrafts[a.id] ?? "").trim()) && (
+                        <p className="text-xs text-fg-tertiary">{t("channelCopyHint")}</p>
+                      )}
+                  </div>
+                </Advanced>
+                {reviewPreview(a, item)}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => saveOverride(a.id)}
+                    className="min-h-11"
+                    disabled={isArchived || overrideSaveBusy[a.id] || reloadComposerBusy}
                   >
-                    <h3 className="text-sm font-semibold text-fg">{t("readaptSuggestion")}</h3>
-                    <p className="mt-1 text-sm text-fg-secondary">{p.reason}</p>
-                    <p className="mt-3 whitespace-pre-wrap text-sm text-fg">{p.proposal}</p>
-                    {stale && (
-                      <p role="alert" className="mt-2 text-sm text-danger">
-                        {t("readaptStale")}
-                      </p>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => acceptReadapt(a.id, p.id)}
-                        disabled={
-                          readaptBusy !== null ||
-                          stale ||
-                          draftMoved ||
-                          !canEditChannel(item, a) ||
-                          (overrideDrafts[a.id] ?? "") !==
-                            (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))
-                        }
+                    {t("saveOverride")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => proposeReadapt(a.id)}
+                    className="min-h-11"
+                    disabled={
+                      readaptBusy !== null ||
+                      draftMoved ||
+                      (overrideDrafts[a.id] ?? "") !==
+                        (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags)) ||
+                      !canEditChannel(item, a)
+                    }
+                  >
+                    {readaptBusy === a.id ? t("readaptWorking") : t("readaptAction")}
+                  </Button>
+                </div>
+                {(draftMoved ||
+                  (overrideDrafts[a.id] ?? "") !==
+                    (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))) && (
+                  <p className="mt-2 text-sm text-fg-tertiary">{t("readaptSaveFirst")}</p>
+                )}
+                {!canEditChannel(item, a) && (
+                  <p className="mt-2 text-sm text-fg-tertiary">{t("versionPinned")}</p>
+                )}
+                {(item.adaptationProposals ?? [])
+                  .filter((p) => p.adaptationId === a.id)
+                  .map((p) => {
+                    const stale = p.masterBody !== item.body || p.previousBody !== a.body;
+                    return (
+                      <section
+                        key={p.id}
+                        aria-label={t("readaptSuggestion")}
+                        className="mt-4 rounded-md border border-border-soft bg-bg-sunken p-4"
                       >
-                        {t("readaptAccept")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => proposeReadapt(a.id)}
-                        disabled={
-                          readaptBusy !== null ||
-                          draftMoved ||
-                          !canEditChannel(item, a) ||
-                          (overrideDrafts[a.id] ?? "") !==
-                            (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))
-                        }
-                      >
-                        {t("refineRetry")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => discardReadapt(a.id, p.id)}
-                        disabled={isArchived || readaptBusy !== null}
-                      >
-                        {t("refineDiscard")}
-                      </Button>
-                    </div>
-                  </section>
-                );
-              })}
-            {activeAdaptationId === a.id && (
-              <VersionHistory
-                itemId={id}
-                adaptationId={a.id}
-                currentBody={a.body}
-                currentHashtags={a.hashtags}
-                currentCta={a.cta}
-                unsavedMetadata={
-                  (tagDrafts[a.id] ?? "") !== a.hashtags.join(", ") ||
-                  (ctaDrafts[a.id] ?? "") !== (a.cta ?? "")
-                }
-                draftBody={
-                  (overrideDrafts[a.id] ?? "").trim() === "" &&
-                  normalizeHashtags((tagDrafts[a.id] ?? "").split(",")).length === 0
-                    ? null
-                    : withHashtags(
-                        (overrideDrafts[a.id] ?? "").trim() === ""
-                          ? bodyDraft
-                          : (overrideDrafts[a.id] ?? ""),
-                        normalizeHashtags((tagDrafts[a.id] ?? "").split(",")),
-                      )
-                }
-                editable={canEditChannel(item, a)}
-                onRestored={async () => {
-                  const updated = await api<ContentItem>(`/api/content/${id}`);
-                  const restored = updated.adaptations.find((row) => row.id === a.id);
-                  if (restored) {
-                    rawBodyBaselines.current[a.id] = restored.body;
-                    setAdaptationSaveConflicts((current) => ({ ...current, [a.id]: false }));
-                    bodyBaselines.current[a.id] =
-                      restored.body === null
-                        ? ""
-                        : stripHashtagSuffix(restored.body, restored.hashtags);
-                    tagBaselines.current[a.id] = restored.hashtags;
-                    ctaBaselines.current[a.id] = restored.cta;
-                  }
-                  setOverrideDrafts((current) => ({
-                    ...current,
-                    [a.id]:
-                      restored?.body === null || !restored
-                        ? ""
-                        : stripHashtagSuffix(restored.body, restored.hashtags),
-                  }));
-                  setTagDrafts((current) => ({
-                    ...current,
-                    [a.id]: restored?.hashtags.join(", ") ?? "",
-                  }));
-                  setCtaDrafts((current) => ({ ...current, [a.id]: restored?.cta ?? "" }));
-                  await reload();
-                }}
-              />
+                        <h3 className="text-sm font-semibold text-fg">{t("readaptSuggestion")}</h3>
+                        <p className="mt-1 text-sm text-fg-secondary">{p.reason}</p>
+                        <p className="mt-3 whitespace-pre-wrap text-sm text-fg">{p.proposal}</p>
+                        {stale && (
+                          <p role="alert" className="mt-2 text-sm text-danger">
+                            {t("readaptStale")}
+                          </p>
+                        )}
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => acceptReadapt(a.id, p.id)}
+                            disabled={
+                              readaptBusy !== null ||
+                              stale ||
+                              draftMoved ||
+                              !canEditChannel(item, a) ||
+                              (overrideDrafts[a.id] ?? "") !==
+                                (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))
+                            }
+                          >
+                            {t("readaptAccept")}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => proposeReadapt(a.id)}
+                            disabled={
+                              readaptBusy !== null ||
+                              draftMoved ||
+                              !canEditChannel(item, a) ||
+                              (overrideDrafts[a.id] ?? "") !==
+                                (a.body === null ? "" : stripHashtagSuffix(a.body, a.hashtags))
+                            }
+                          >
+                            {t("refineRetry")}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => discardReadapt(a.id, p.id)}
+                            disabled={isArchived || readaptBusy !== null}
+                          >
+                            {t("refineDiscard")}
+                          </Button>
+                        </div>
+                      </section>
+                    );
+                  })}
+                {activeAdaptationId === a.id && (
+                  <VersionHistory
+                    itemId={id}
+                    adaptationId={a.id}
+                    currentBody={a.body}
+                    currentHashtags={a.hashtags}
+                    currentCta={a.cta}
+                    unsavedMetadata={
+                      (tagDrafts[a.id] ?? "") !== a.hashtags.join(", ") ||
+                      (ctaDrafts[a.id] ?? "") !== (a.cta ?? "")
+                    }
+                    draftBody={
+                      (overrideDrafts[a.id] ?? "").trim() === "" &&
+                      normalizeHashtags((tagDrafts[a.id] ?? "").split(",")).length === 0
+                        ? null
+                        : withHashtags(
+                            (overrideDrafts[a.id] ?? "").trim() === ""
+                              ? bodyDraft
+                              : (overrideDrafts[a.id] ?? ""),
+                            normalizeHashtags((tagDrafts[a.id] ?? "").split(",")),
+                          )
+                    }
+                    editable={canEditChannel(item, a)}
+                    onRestored={async () => {
+                      const updated = await api<ContentItem>(`/api/content/${id}`);
+                      const restored = updated.adaptations.find((row) => row.id === a.id);
+                      if (restored) {
+                        rawBodyBaselines.current[a.id] = restored.body;
+                        setAdaptationSaveConflicts((current) => ({ ...current, [a.id]: false }));
+                        bodyBaselines.current[a.id] =
+                          restored.body === null
+                            ? ""
+                            : stripHashtagSuffix(restored.body, restored.hashtags);
+                        tagBaselines.current[a.id] = restored.hashtags;
+                        ctaBaselines.current[a.id] = restored.cta;
+                      }
+                      setOverrideDrafts((current) => ({
+                        ...current,
+                        [a.id]:
+                          restored?.body === null || !restored
+                            ? ""
+                            : stripHashtagSuffix(restored.body, restored.hashtags),
+                      }));
+                      setTagDrafts((current) => ({
+                        ...current,
+                        [a.id]: restored?.hashtags.join(", ") ?? "",
+                      }));
+                      setCtaDrafts((current) => ({ ...current, [a.id]: restored?.cta ?? "" }));
+                      await reload();
+                    }}
+                  />
+                )}
+              </>
             )}
           </Card>
         ))}
@@ -3192,13 +3279,20 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
       <ClientReviewLink
         itemId={id}
-        canCreate={["draft", "rejected", "failed"].includes(item.status)}
+        canCreate={
+          ["draft", "rejected", "failed"].includes(item.status) &&
+          !item.adaptations.some((a) => a.instagramPublication)
+        }
         editsPending={approvalEditsPending}
         revision={JSON.stringify([
           item.updatedAt,
           item.coverMediaId,
           item.videoMediaId,
-          item.adaptations.map((adaptation) => [adaptation.id, adaptation.body]),
+          item.adaptations.map((adaptation) => [
+            adaptation.id,
+            adaptation.body,
+            adaptation.instagramPublication,
+          ]),
         ])}
       />
 

@@ -143,7 +143,12 @@ describe.skipIf(!baseUrl)("Meta checkpoint foundation and populated upgrade on P
           [oldChannelId],
         )
       ).rows,
-      (await pool.query("SELECT * FROM adaptations WHERE id=$1", [oldAdaptationId])).rows,
+      (
+        await pool.query(
+          "SELECT to_jsonb(a) || jsonb_build_object('instagram_publication', to_jsonb(a)->'instagram_publication') AS row FROM adaptations a WHERE id=$1",
+          [oldAdaptationId],
+        )
+      ).rows,
       (await pool.query("SELECT * FROM publications WHERE id=$1", [oldReceiptId])).rows,
     ];
   }
@@ -216,6 +221,50 @@ describe.skipIf(!baseUrl)("Meta checkpoint foundation and populated upgrade on P
       platform: "instagram_native",
       image: jpeg,
     });
+  });
+  it("binds a whitelisted ordered media manifest to the adaptation and the retained stage", async () => {
+    const asset = { ...jpeg, height: 1350 };
+    const selection = {
+      format: "carousel",
+      revision: 1,
+      assets: [asset, { ...asset, mediaId: randomUUID() }],
+    };
+    const row = { ...(await fixture()), platform: "instagram_native", target: "instagram:12345" };
+    const frozen = (manifest: unknown) =>
+      JSON.stringify({ ...input, platform: "instagram_native", instagramPublication: manifest });
+    const result = await insert({ ...row, frozen_input: frozen(selection) });
+    expect(result.rows[0]?.frozen_input.instagramPublication).toEqual(selection);
+    await pool.query("update adaptations set instagram_publication=$1 where id=$2", [
+      selection,
+      oldAdaptationId,
+    ]);
+    for (const invalid of [
+      { ...selection, assets: [asset, asset] },
+      { ...selection, assets: [asset] },
+      { ...selection, revision: 0 },
+      { ...selection, extraUrl: "https://example.com" },
+      { ...selection, assets: [{ ...asset, url: "secret" }, selection.assets[1]] },
+      { ...selection, assets: [{ ...asset, width: 12000 }, selection.assets[1]] },
+      { ...selection, format: "reel" },
+      { ...selection, assets: [null, null] },
+      { ...selection, assets: [4, 5] },
+    ]) {
+      await expect(
+        pool.query("update adaptations set instagram_publication=$1 where id=$2", [
+          invalid,
+          oldAdaptationId,
+        ]),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "adaptations_instagram_publication_check",
+      });
+      await expect(
+        insert({ ...row, id: randomUUID(), attempt: 2, frozen_input: frozen(invalid) }),
+      ).rejects.toMatchObject({ code: "23514", constraint: "meta_publication_stages_input_check" });
+    }
+    await pool.query("update adaptations set instagram_publication=null where id=$1", [
+      oldAdaptationId,
+    ]);
   });
   it.each([
     ["missing_text", { version: 1, platform: "threads" }],

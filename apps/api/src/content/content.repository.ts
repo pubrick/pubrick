@@ -710,6 +710,11 @@ const DELIVERY_OUTCOME_UNKNOWN_MESSAGE =
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const ADAPTATION_COLUMNS = {
+  instagramPublication: schema.adaptations.instagramPublication,
+  instagramProjectRevision: sql<number | null>`case adaptations.instagram_publication->>'format'
+    when 'carousel' then (select revision from instagram_carousels p where p.org_id = adaptations.org_id and p.content_item_id = adaptations.content_item_id and p.caption = adaptations.body)
+    when 'reel' then (select revision from instagram_studios p where p.org_id = adaptations.org_id and p.content_item_id = adaptations.content_item_id and p.format = 'reel' and p.caption = adaptations.body)
+    end`,
   id: schema.adaptations.id,
   contentItemId: schema.adaptations.contentItemId,
   channelId: schema.adaptations.channelId,
@@ -971,13 +976,15 @@ const ADAPTATION_COLUMNS = {
 // A queue card needs the delivery verdict, but never the frozen missing reply.
 // Keep its projection narrow: the list is polled and can contain 200 channels.
 const {
+  instagramPublication: _instagramDetailOnly,
+  instagramProjectRevision: _instagramRevisionDetailOnly,
   partialTelegram: _detailOnly,
   deliveryReceipt: _receiptDetailOnly,
   ...ADAPTATION_LIST_COLUMNS
 } = ADAPTATION_COLUMNS;
 type AdaptationListRow = Omit<
   Awaited<ReturnType<ContentRepository["adaptationsFor"]>>[number],
-  "partialTelegram" | "deliveryReceipt"
+  "partialTelegram" | "deliveryReceipt" | "instagramPublication" | "instagramProjectRevision"
 >;
 
 /**
@@ -6528,11 +6535,12 @@ export class ContentRepository {
       .from(schema.contentItems)
       .where(and(eq(schema.contentItems.orgId, orgId), eq(schema.contentItems.id, id)))
       .limit(1);
-    await requireNativeMetaDelivery(
+    const preparedInstagramChannels = await requireNativeMetaDelivery(
       orgId,
       tx,
       id,
       platforms.map((channel) => channel.id),
+      expectedReviewFingerprint !== null || postingTimes !== null,
     );
     const coveredItem = cover[0];
     if (coveredItem?.id && coveredItem.videoId) {
@@ -6587,7 +6595,11 @@ export class ContentRepository {
     }
     if (coveredItem?.videoId) {
       if (
-        platforms.some((channel) => !["telegram", "vk"].includes(channel.platform)) ||
+        platforms.some(
+          (channel) =>
+            !preparedInstagramChannels.has(channel.id) &&
+            !["telegram", "vk"].includes(channel.platform),
+        ) ||
         manualReady.length
       ) {
         throw conflict(

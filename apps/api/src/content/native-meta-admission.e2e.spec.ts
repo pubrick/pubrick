@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { createDb, schema } from "@pubrick/db";
-import { encryptJson } from "@pubrick/shared";
+import { encryptJson, type InstagramPublication } from "@pubrick/shared";
 import { and, eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -180,6 +180,84 @@ describe.skipIf(!url)("native Meta approval admission (real HTTP and PostgreSQL)
     );
     expect(rows.rows).toEqual([{ status: "queued", attempt_count: 0 }]);
   });
+  it.each(["carousel", "reel"] as const)(
+    "requires a viewed, current %s manifest before queue admission",
+    async (format) => {
+      const f = await fixture("instagram_native");
+      const scope = {
+        orgId: f.orgId,
+        brandId: f.brandId,
+        contentItemId: f.itemId,
+        caption: "Prepared caption",
+        revision: 1,
+      };
+      const identity = { mediaId: randomUUID(), sha256: "c".repeat(64), byteSize: 1234 };
+      const selection: InstagramPublication =
+        format === "carousel"
+          ? {
+              format,
+              revision: 1,
+              assets: [identity, { ...identity, mediaId: randomUUID() }].map((a) => ({
+                ...a,
+                mimeType: "image/jpeg" as const,
+                width: 1080 as const,
+                height: 1350 as const,
+              })),
+            }
+          : {
+              format,
+              revision: 1,
+              assets: [{ ...identity, mimeType: "video/mp4", width: 720, height: 1280 }],
+            };
+      if (format === "carousel") await direct.db.insert(schema.instagramCarousels).values(scope);
+      else await direct.db.insert(schema.instagramStudios).values({ ...scope, format: "reel" });
+      for (const a of selection.assets) {
+        const video = a.mimeType === "video/mp4";
+        await direct.db.insert(schema.mediaAssets).values({
+          id: a.mediaId,
+          orgId: f.orgId,
+          brandId: f.brandId,
+          name: "Rendered",
+          kind: video ? "video" : "image",
+          mimeType: a.mimeType,
+          width: video ? null : a.width,
+          height: video ? null : a.height,
+          byteSize: a.byteSize,
+        });
+      }
+      await direct.db
+        .update(schema.adaptations)
+        .set({ body: scope.caption, instagramPublication: selection })
+        .where(eq(schema.adaptations.contentItemId, f.itemId));
+      for (const asset of selection.assets) {
+        const refusal = await f.agent.delete(`/api/media/${asset.mediaId}`).expect(409);
+        expect(refusal.body.code).toBe("media_in_use");
+      }
+      const endpoint = `/api/content/${f.itemId}`;
+      const fingerprint = async () =>
+        (await f.agent.get(endpoint).expect(200)).body.postingReviewFingerprint;
+      await f.agent.post(`${endpoint}/approve`).send({}).expect(409);
+      await assertNoJob(f);
+      const project = format === "carousel" ? schema.instagramCarousels : schema.instagramStudios;
+      await direct.db
+        .update(project)
+        .set({ revision: 2 })
+        .where(eq(project.contentItemId, f.itemId));
+      await f.agent
+        .post(`${endpoint}/approve`)
+        .send({ expectedReviewFingerprint: await fingerprint() })
+        .expect(409);
+      await assertNoJob(f);
+      await direct.db
+        .update(schema.adaptations)
+        .set({ instagramPublication: { ...selection, revision: 2 } })
+        .where(eq(schema.adaptations.contentItemId, f.itemId));
+      await f.agent
+        .post(`${endpoint}/approve`)
+        .send({ expectedReviewFingerprint: await fingerprint() })
+        .expect(200);
+    },
+  );
   it("refuses a historical same-org cross-brand destination without changing the post", async () => {
     const f = await fixture("threads");
     const other = await f.agent.post("/api/brands").send({ name: "Other studio" }).expect(201);

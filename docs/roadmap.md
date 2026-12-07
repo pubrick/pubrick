@@ -4,7 +4,7 @@ Updated 7 December 2026. **Instagram content creation is the first development p
 
 ## Instagram-first milestones
 
-The first two milestones cover creation and manual handoff. Follow the [ceramics carousel example](examples/instagram-carousel/README.md) or the [three-shot Reel and Story walkthrough](instagram-studio.md) to try them. The third milestone extends native delivery to carousels and then Reels. Today the native Instagram destination accepts one reviewed JPEG with an optional caption. See the [Meta format limits](meta.md) and [capability inventory](porting-status.md).
+The first two milestones cover creation and manual handoff. Follow the [ceramics carousel example](examples/instagram-carousel/README.md) or the [three-shot Reel and Story walkthrough](instagram-studio.md) to try them. The third milestone adds direct delivery of approved carousels and Reels to the existing single-photo destination. The editor, approval, worker and provider-protocol paths have local acceptance coverage. A real Instagram receipt for each new format remains outstanding. See the [Meta format limits](meta.md) and [capability inventory](porting-status.md).
 
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |
