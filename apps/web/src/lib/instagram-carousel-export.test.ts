@@ -1,7 +1,11 @@
 import { Blob as NativeBlob } from "node:buffer";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildCarouselZip, renderCarouselSlide } from "./instagram-carousel-export";
+import {
+  buildCarouselZip,
+  CarouselTextOverflowError,
+  renderCarouselSlide,
+} from "./instagram-carousel-export";
 
 function mockCanvas() {
   const context = {
@@ -84,8 +88,8 @@ describe("Instagram carousel rendering", () => {
   it("refuses an overflowing layout instead of clipping the remaining lines", async () => {
     const { encode } = mockCanvas();
     const text = Array.from({ length: 60 }, () => "a").join("\n");
-    await expect(renderCarouselSlide({ text, mediaId: null }, 1, 2)).rejects.toThrow(
-      "does not fit",
+    await expect(renderCarouselSlide({ text, mediaId: null }, 1, 2)).rejects.toBeInstanceOf(
+      CarouselTextOverflowError,
     );
     expect(encode).not.toHaveBeenCalled();
   });

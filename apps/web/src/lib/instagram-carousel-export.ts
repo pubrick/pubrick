@@ -7,6 +7,13 @@ const TEXT_WIDTH = WIDTH - 2 * INSET;
 const paper = "#f6f1e7";
 const ink = "#25251e";
 
+export class CarouselTextOverflowError extends Error {
+  constructor() {
+    super("Slide text does not fit. Shorten it or remove line breaks.");
+    this.name = "CarouselTextOverflowError";
+  }
+}
+
 type Slide = { text: string; mediaId: string | null };
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -52,7 +59,7 @@ function drawCopy(context: CanvasRenderingContext2D, text: string, top: number, 
     });
     return;
   }
-  throw new Error("Slide text does not fit. Shorten it or remove line breaks.");
+  throw new CarouselTextOverflowError();
 }
 
 async function drawPhoto(context: CanvasRenderingContext2D, mediaId: string, height: number) {
