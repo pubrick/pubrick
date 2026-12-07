@@ -6,6 +6,7 @@ import { PAID_GENERATION_CONSENT_VERSION } from "@pubrick/shared";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb } from "./client.js";
 import {
@@ -28,10 +29,26 @@ const actor = "user_opaque-better-auth-identifier";
 describe.skipIf(!url)("transactional weekly editorial persistence", () => {
   let connection: ReturnType<typeof createDb>;
   let store: EditorialPlansPersistence;
-  const orgs: string[] = [];
+  let admin: pg.Client | undefined;
+  let database: string | undefined;
   let upgradeId: string;
   beforeAll(async () => {
-    connection = createDb(url as string);
+    if (!url) throw new Error("Missing test database URL");
+    const parsed = new URL(url);
+    if (
+      !["postgres:", "postgresql:"].includes(parsed.protocol) ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) ||
+      !/^\/pubrick_.*_test$/.test(parsed.pathname)
+    )
+      throw new Error("Weekly plan upgrade requires a loopback disposable test database");
+    const name = `pubrick_weekly_${randomUUID().replaceAll("-", "")}_test`;
+    admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
+    database = name;
+    parsed.pathname = `/${name}`;
+    const upgradeUrl = parsed.toString();
+    connection = createDb(upgradeUrl);
     store = new EditorialPlansPersistence(connection.db);
     // Upgrade a populated pre-feature database, including an ordinary slot.
     const folder = await mkdtemp(path.join(tmpdir(), "weekly-plan-upgrade-"));
@@ -40,9 +57,9 @@ describe.skipIf(!url)("transactional weekly editorial persistence", () => {
       const journal = JSON.parse(
         await readFile(path.join(source, "meta/_journal.json"), "utf8"),
       ) as { entries: { tag: string }[] };
-      journal.entries = journal.entries.filter(
-        (entry) => entry.tag !== "0126_weekly_editorial_plans",
-      );
+      const cut = journal.entries.findIndex((entry) => entry.tag === "0126_weekly_editorial_plans");
+      if (cut < 1) throw new Error("Weekly plan migration is missing");
+      journal.entries = journal.entries.slice(0, cut);
       await mkdir(path.join(folder, "meta"));
       await writeFile(path.join(folder, "meta/_journal.json"), JSON.stringify(journal));
       for (const entry of journal.entries)
@@ -52,7 +69,6 @@ describe.skipIf(!url)("transactional weekly editorial persistence", () => {
         );
       await migrate(drizzle(connection.pool), { migrationsFolder: folder });
       const orgId = `weekly-upgrade-${randomUUID()}`;
-      orgs.push(orgId);
       await connection.pool.query(
         "insert into organization(id,name,slug) values($1,'Upgrade',$1)",
         [orgId],
@@ -66,20 +82,25 @@ describe.skipIf(!url)("transactional weekly editorial persistence", () => {
         [orgId, brand.rows[0]?.id],
       );
       upgradeId = slot.rows[0]?.id ?? "";
-      await runMigrations(url as string);
+      expect(
+        (await connection.pool.query("SELECT to_regclass('public.editorial_plans') AS plans"))
+          .rows[0].plans,
+      ).toBeNull();
+      await runMigrations(upgradeUrl);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
   }, 60_000);
   afterAll(async () => {
-    if (!connection) return;
-    for (const orgId of orgs)
-      await connection.db.delete(schema.organization).where(eq(schema.organization.id, orgId));
-    await connection.pool.end();
+    try {
+      await connection?.pool.end();
+      if (database) await admin?.query(`DROP DATABASE "${database}" WITH (FORCE)`);
+    } finally {
+      await admin?.end();
+    }
   });
   async function fixture() {
     const orgId = `weekly-${randomUUID()}`;
-    orgs.push(orgId);
     await connection.db
       .insert(schema.organization)
       .values({ id: orgId, name: "Weekly", slug: orgId });
