@@ -94,7 +94,9 @@ describe.skipIf(!url)("transactional weekly editorial persistence", () => {
   afterAll(async () => {
     try {
       await connection?.pool.end();
-      if (database) await admin?.query(`DROP DATABASE "${database}" WITH (FORCE)`);
+      // Let PostgreSQL finish disconnecting the pool. FORCE can interrupt a
+      // closing client with 57P01 and hide a genuine leaked connection.
+      if (database) await admin?.query(`DROP DATABASE "${database}"`);
     } finally {
       await admin?.end();
     }

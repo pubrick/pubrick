@@ -1,17 +1,34 @@
 # Development roadmap
 
-Updated: 2026-10-07.
+Updated 7 December 2026. **Instagram content creation is the first development priority.** The first release should let a creator turn one of their own sources into an editable, illustrated carousel and take the finished files to Instagram. It should work on a fresh self-hosted installation before the operator has a Meta application.
 
-The current execution priority is the owner-approved
-[competitive parity plan](plans/competitive-parity.md), with its
-[acceptance specification](specs/0024-competitive-parity.md). It starts with
-safe everyday review, posting schedules, composer and publication calendar,
-then international native destinations, teamwork, results and supported inbox.
-Payments are deferred. The iterations below retain release history and longer
-term context. The original [product design](specs/0001-product-design.md)
-records the P0–P5 scope; [porting status](porting-status.md) describes today's
-capabilities and their exact limits. Neither a planned feature nor a manual
-platform handoff should be described as automatic delivery.
+## Instagram-first milestones
+
+The sequence below is the development order. Each row describes planned work. The [capability inventory](porting-status.md) records what ships today. Pubrick already supports brand knowledge, generation from a brief or source, reusable media, a manual Instagram destination and a native path for one reviewed JPEG with an optional caption. Native carousels, Reels and Stories are still future work. See the [Meta format limits](meta.md) and [existing acceptance evidence](verification/competitive-parity-meta.md).
+
+| Order | What the creator can do | Acceptance example |
+| --- | --- | --- |
+| 1. Create an Instagram carousel | Give Pubrick a source and brand rules. Build a cover, a sequence of slides and a caption. Edit slide copy, choose or replace images, reorder slides and export numbered images with the caption in one package. Offer an editable layout that works with uploaded photos. Make AI-generated visuals optional and show their cost when known. | A ceramics studio supplies two facts and its own photos. In a mobile-sized preview, the editor can see the whole sequence, spot an unsupported claim, fix one slide and reopen the saved work. The exported images match the approved order and crop. Changing one slide preserves the others. |
+| 2. Prepare Reels and Stories | Turn the same source into a Reel script, shot list, on-screen text, caption and cover. Assemble a short Reel from the creator’s clips with editable captions. Make a Story sequence from selected photos or clips. Show which steps, such as adding native music or stickers, the creator finishes in Instagram. | A maker uses three clips for a process Reel. The exported video plays in portrait orientation and the subtitles stay readable. A three-frame Story exports in the reviewed order with a clear phone handoff. Both journeys work with supplied media. |
+| 3. Deliver reviewed Instagram formats | Extend the existing native delivery flow format by format, starting with carousels, then Reels. Show the selected account and its supported delivery mode before approval. Keep the manual export available for Stories and other cases that require work in Instagram. | A changed asset or slide order requires fresh approval. A retry after an uncertain send cannot produce a duplicate. Record a live delivery receipt per advertised native format using an eligible test account, approved app permissions and a reachable HTTPS origin. Until then, label its evidence as local and ship the creation/export workflow independently. |
+| 4. Review an Instagram week | Collect feed posts, carousels, Reels and Stories into one calendar view and one expiring client link. Preview the actual assets on a phone. Keep comments and decisions attached to the reviewed version of each item. | A guest approves two pieces and returns one slide for editing. On reopening the link, only the changed piece needs a new decision. An editor can distinguish reserved days, manual handoffs and scheduled deliveries. |
+| 5. Learn from published content | Bring available Instagram insights back to the exact post and format. Show the metric definition, observation time and coverage. Let an editor reuse the source of a successful post to start another brief and share a period report. | Compare the stored values for a test publication with the provider response for the same period. An unavailable metric stays visibly unavailable. A self-hosted installation with no insights grant can still create, review and export content. |
+| 6. Reuse the workflow across channels | Extend source-to-series creation and collection review to LinkedIn company Pages and PDF documents. Use the same brand sources, review rules and results model. Prioritise further destinations and public-comment inbox expansion after these workflows are usable. | An editor turns an approved Instagram carousel into a LinkedIn document, checks the company identity, edits the LinkedIn version independently and retains the Instagram approval. Record separate evidence for each delivery mode. |
+
+The open-source and hosted editions share these milestones. Publish English-first setup instructions, a small reusable example with openly licensed assets, and the supported-format table alongside each released slice. Hosted beta operations can proceed in parallel when the domain, mail and operator access are available. Payments remain deferred.
+
+## How we decide what is ready before we have users
+
+Use a repeatable scenario pack for product decisions while user feedback is unavailable. The [original product design](specs/0001-product-design.md), [UX research](ux-patterns.md) and [competitive parity specification](specs/0024-competitive-parity.md) provide comparison points. Use comparable tasks such as changing the order of a carousel or returning one item for edits. Evidence of demand and usability in the field remains an open question.
+
+- **Exercise three roles.** A first-time studio owner turns photos and a source note into a carousel. A creator edits a Reel from supplied clips. An agency editor and a mobile guest review a week. Give each simulated novice a goal, input files and a fresh workspace. Let them navigate from visible labels. Repeat with a returning session, including an interruption during setup.
+- **Check the content itself.** Keep expected source facts and forbidden inventions with each fixture. Inspect the caption, every rendered slide, hashtags, subtitles and exported files. Assess factual accuracy, brand voice, legibility, ordering and duplication. Compare actual rendering at phone size. A model’s score is only one recorded observation.
+- **Keep release evidence reproducible.** Run deterministic fixtures locally on the integrated milestone. Record the revision, scenario, result and delivery mode. Capture lost work, misleading states, dead ends, time to first useful export and model latency separately. Use an opt-in real model smoke test for generation and a separately recorded live test for each native delivery claim. Recheck affected scenarios after a fix.
+- **Update this roadmap as evidence changes.** Fix blockers that prevent the current end-to-end task before adding another format. Keep each milestone marked as planned until its acceptance example has evidence. When organic users appear, add their observed workflows alongside synthetic results and revisit the ordering.
+
+## Shipped foundation and earlier plans
+
+The [October competitive parity plan](plans/competitive-parity.md) and its [acceptance specification](specs/0024-competitive-parity.md) document the foundation for this roadmap. The sections below retain release history and longer-term context.
 
 Competitive parity milestones 1 and 2 are implemented and locally accepted:
 safe saved-content review, weekly publication slots, retained channel editing
