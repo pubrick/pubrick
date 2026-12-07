@@ -406,6 +406,10 @@ const PINNED_COLUMNS: ReadonlyArray<{ table: string; column: string; bogus: stri
  * number two lists happen to have summed to once.
  */
 const NON_ENUM_CHECKS = [
+  "instagram_carousels_revision_check",
+  "instagram_carousels_caption_check",
+  "instagram_carousel_slides_position_check",
+  "instagram_carousel_slides_text_check",
   // 0134 inbox tables have independent populated direct-SQL bound fixtures.
   "inbox_conversations_revisions_check",
   "inbox_conversations_target_check",

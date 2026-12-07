@@ -113,6 +113,7 @@ export {
   stripHashtagSuffix,
   withHashtags,
 } from "./hashtags.js";
+export * from "./instagram-carousel.js";
 export {
   AUTH_MAIL_ADMISSION_CAP,
   AUTH_MAIL_DLQ,

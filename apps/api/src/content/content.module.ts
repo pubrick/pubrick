@@ -10,6 +10,8 @@ import { ContentCostRepository } from "./content-cost.repository";
 import { ContentImagesRepository } from "./content-images.repository";
 import { DraftRevisionCaller } from "./draft-revision.caller";
 import { EditorialNotesRepository } from "./editorial-notes.repository";
+import { InstagramCarouselController } from "./instagram-carousel.controller";
+import { InstagramCarouselRepository } from "./instagram-carousel.repository";
 import { MetaPreparationsController } from "./meta-preparations.controller";
 import { MetaPreparationsRepository } from "./meta-preparations.repository";
 import { PostingQueueRepository } from "./posting-queue.repository";
@@ -35,6 +37,7 @@ import { RefineCaller } from "./refine.caller";
   exports: [ContentRepository],
   controllers: [
     ContentController,
+    InstagramCarouselController,
     PublicationOperationsController,
     ArchivedPublicationsController,
     PostingScheduleController,
@@ -42,6 +45,7 @@ import { RefineCaller } from "./refine.caller";
   ],
   providers: [
     ContentRepository,
+    InstagramCarouselRepository,
     PostingQueueRepository,
     MetaPreparationsRepository,
     PublicationCalendarRepository,

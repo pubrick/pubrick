@@ -139,6 +139,7 @@ export const API_ERROR_CODES = [
   "content_image_body_conflict",
   "content_image_not_found",
   "content_images_changed",
+  "instagram_carousel_changed",
   "content_image_crop_invalid",
   "content_images_need_review",
   "media_invalid",
