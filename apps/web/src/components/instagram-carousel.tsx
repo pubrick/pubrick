@@ -13,7 +13,11 @@ import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { buildCarouselZip, renderCarouselSlide } from "@/lib/instagram-carousel-export";
+import {
+  buildCarouselZip,
+  CarouselTextOverflowError,
+  renderCarouselSlide,
+} from "@/lib/instagram-carousel-export";
 import { seedInstagramCarousel } from "@/lib/instagram-carousel-seed";
 
 type Props = { contentId: string; brandId: string; title: string | null; body: string };
@@ -75,7 +79,16 @@ function SlidePreview({
         url = URL.createObjectURL(image);
         setPreview({ src: url, slide, position, total });
       } catch (cause) {
-        if (active) setError(errorMessage(cause, t("previewFailed"), te));
+        if (active)
+          setError(
+            cause instanceof CarouselTextOverflowError
+              ? t("textOverflow", { position })
+              : errorMessage(
+                  cause,
+                  slide.mediaId ? t("photoFailed", { position }) : t("previewFailed", { position }),
+                  te,
+                ),
+          );
       }
     }, 180);
     return () => {
@@ -307,9 +320,42 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
       event.preventDefault();
       event.returnValue = "";
     };
+    const guardLink = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.hasAttribute("download") ||
+        (link.target && link.target !== "_self")
+      )
+        return;
+      const current = window.location;
+      if (
+        link.origin !== current.origin ||
+        (link.pathname === current.pathname && link.search === current.search)
+      )
+        return;
+      if (!window.confirm(t("leave"))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    // Capture before Next Link handles the click and starts a client-side navigation.
+    document.addEventListener("click", guardLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guardLink, true);
+    };
+  }, [dirty, t]);
   function patchSlide(change: Partial<Pick<InstagramCarouselSlide, "text" | "mediaId">>) {
     setDraft(
       (current) =>
@@ -361,7 +407,25 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
     try {
       const images: Blob[] = [];
       for (const [i, slide] of draft.slides.entries()) {
-        images.push(await renderCarouselSlide(slide, i + 1, draft.slides.length));
+        try {
+          images.push(await renderCarouselSlide(slide, i + 1, draft.slides.length));
+        } catch (cause) {
+          if (live.current) {
+            setSelected(i);
+            setError(
+              cause instanceof CarouselTextOverflowError
+                ? t("textOverflow", { position: i + 1 })
+                : errorMessage(
+                    cause,
+                    slide.mediaId
+                      ? t("photoFailed", { position: i + 1 })
+                      : t("previewFailed", { position: i + 1 }),
+                    te,
+                  ),
+            );
+          }
+          return;
+        }
         if (!live.current) return;
       }
       const zip = await buildCarouselZip(images, draft.caption);

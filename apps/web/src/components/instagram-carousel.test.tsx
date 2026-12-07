@@ -1,7 +1,11 @@
 import { instagramCarouselSaveSchema } from "@pubrick/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "@/lib/api";
-import { buildCarouselZip, renderCarouselSlide } from "@/lib/instagram-carousel-export";
+import {
+  buildCarouselZip,
+  CarouselTextOverflowError,
+  renderCarouselSlide,
+} from "@/lib/instagram-carousel-export";
 import { act, fireEvent, render, screen, waitFor } from "@/test/render";
 import { InstagramCarousel } from "./instagram-carousel";
 
@@ -17,6 +21,7 @@ vi.mock("@/lib/api", async (original) => ({
   api: vi.fn(),
 }));
 vi.mock("@/lib/instagram-carousel-export", () => ({
+  CarouselTextOverflowError: class CarouselTextOverflowError extends Error {},
   buildCarouselZip: vi.fn(),
   renderCarouselSlide: vi.fn(),
 }));
@@ -144,6 +149,67 @@ describe("Instagram carousel editor", () => {
       [expect.any(Blob), expect.any(Blob)],
       record.caption,
     );
+  });
+
+  it("selects the overflowing slide and explains how to fix the text", async () => {
+    vi.mocked(api).mockImplementation(async (path) => (path === url ? record : []) as never);
+    vi.mocked(renderCarouselSlide).mockImplementation(async (slide) => {
+      if (slide.text === second.text) throw new CarouselTextOverflowError();
+      return new Blob(["jpeg"]);
+    });
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Download ZIP" }));
+    expect(
+      await screen.findByText(
+        "Slide 2 has too much text for its layout. Shorten it or remove line breaks.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Slide text")).toHaveValue(second.text);
+    expect(buildCarouselZip).not.toHaveBeenCalled();
+  });
+
+  it("protects edits on same-tab internal links, while allowing new tabs and saved navigation", async () => {
+    vi.mocked(api).mockImplementation(async (path, init) => {
+      if (path !== url) return [] as never;
+      if (init?.method === "PUT")
+        return { ...record, ...JSON.parse(String(init.body)), revision: 4 } as never;
+      return record as never;
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const navigate = vi.fn();
+    render(
+      <>
+        <a
+          href="/en/calendar"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate();
+          }}
+        >
+          Calendar
+        </a>
+        <InstagramCarousel {...input} />
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit carousel" }));
+    fireEvent.change(await screen.findByLabelText("Slide text"), {
+      target: { value: "Edited cover" },
+    });
+    const link = screen.getByRole("link", { name: "Calendar" });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(confirm).not.toHaveBeenCalled();
+    navigate.mockClear();
+    fireEvent.click(link);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    confirm.mockReturnValueOnce(true);
+    fireEvent.click(link);
+    expect(navigate).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Save carousel" }));
+    await screen.findByText("Saved");
+    confirm.mockClear();
+    fireEvent.click(link);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("does not export a previous post after navigation during rendering", async () => {
