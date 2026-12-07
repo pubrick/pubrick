@@ -12,6 +12,8 @@ import { DraftRevisionCaller } from "./draft-revision.caller";
 import { EditorialNotesRepository } from "./editorial-notes.repository";
 import { InstagramCarouselController } from "./instagram-carousel.controller";
 import { InstagramCarouselRepository } from "./instagram-carousel.repository";
+import { InstagramNativePreparationController } from "./instagram-native-preparation.controller";
+import { InstagramNativePreparationRepository } from "./instagram-native-preparation.repository";
 import { InstagramStudioController } from "./instagram-studio.controller";
 import { InstagramStudioRepository } from "./instagram-studio.repository";
 import { InstagramStudioExportService } from "./instagram-studio-export.service";
@@ -41,6 +43,7 @@ import { RefineCaller } from "./refine.caller";
   controllers: [
     ContentController,
     InstagramCarouselController,
+    InstagramNativePreparationController,
     InstagramStudioController,
     PublicationOperationsController,
     ArchivedPublicationsController,
@@ -50,6 +53,7 @@ import { RefineCaller } from "./refine.caller";
   providers: [
     ContentRepository,
     InstagramCarouselRepository,
+    InstagramNativePreparationRepository,
     InstagramStudioRepository,
     InstagramStudioExportService,
     PostingQueueRepository,

@@ -17,13 +17,19 @@ import {
   renderCarouselSlide,
 } from "@/lib/instagram-carousel-export";
 import { seedInstagramCarousel } from "@/lib/instagram-carousel-seed";
+import { InstagramNativeHandoff, type NativeHandoffProps } from "./instagram-native-handoff";
 import {
   downloadStudioZip,
   StudioMediaPicker,
   useStudioNavigationGuard,
 } from "./instagram-studio-controls";
 
-type Props = { contentId: string; brandId: string; title: string | null; body: string };
+type Props = NativeHandoffProps & {
+  contentId: string;
+  brandId: string;
+  title: string | null;
+  body: string;
+};
 type Draft = Pick<CarouselRecord, "caption" | "slides">;
 
 export function InstagramCarousel(props: Props) {
@@ -125,7 +131,15 @@ function SlidePreview({
   );
 }
 
-function CarouselEditor({ contentId, brandId, title, body }: Props) {
+function CarouselEditor({
+  contentId,
+  brandId,
+  title,
+  body,
+  destinations,
+  onPrepared,
+  onSaved,
+}: Props) {
   const t = useTranslations("InstagramCarousel");
   const te = useTranslations("Errors");
   const path = `/api/content/${contentId}/instagram-carousel`;
@@ -135,7 +149,7 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState<"save" | "export" | "upload" | null>(null);
+  const [busy, setBusy] = useState<"save" | "export" | "upload" | "prepare" | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const actionLock = useRef(false);
@@ -209,6 +223,7 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
       if (!live.current) return;
       setSaved(value);
       setDraft({ caption: value.caption, slides: value.slides });
+      await onSaved?.();
     } catch (cause) {
       if (!live.current) return;
       if (cause instanceof ApiError && cause.code === "instagram_carousel_changed")
@@ -402,6 +417,17 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
           {dirty ? t("unsaved") : t("saved")}
         </span>
       </div>
+      <InstagramNativeHandoff
+        contentId={contentId}
+        format="carousel"
+        revision={saved?.revision ?? 0}
+        slides={draft.slides}
+        destinations={destinations}
+        onPrepared={onPrepared}
+        disabled={dirty || conflict || incomplete}
+        busy={locked}
+        onBusy={(v) => setBusy(v ? "prepare" : null)}
+      />
     </div>
   );
 }
