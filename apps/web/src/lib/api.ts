@@ -72,6 +72,7 @@ export class ApiError extends Error {
   readonly code: string | null;
   /** Only the bounded UUID recovery inventory from a reuse deletion refusal survives the wire. */
   readonly runIds: readonly string[];
+  readonly shotNumber: number | null;
 
   constructor(
     readonly status: number,
@@ -90,9 +91,19 @@ export class ApiError extends Error {
     readonly noActiveOrg = false,
     code: string | null = null,
     runIds: unknown = undefined,
+    shotNumber?: unknown,
   ) {
     super(message);
     this.code = code ?? (noActiveOrg ? "no_active_organization" : null);
+    this.shotNumber =
+      status === 422 &&
+      code === "instagram_studio_text_overflow" &&
+      typeof shotNumber === "number" &&
+      Number.isInteger(shotNumber) &&
+      shotNumber >= 1 &&
+      shotNumber <= 10
+        ? shotNumber
+        : null;
     this.runIds =
       status === 409 &&
       this.code === "content_delete_reuse_active" &&
@@ -192,6 +203,11 @@ const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   claim_correction_timed_out: "claim_correction_timed_out",
   content_images_changed: "content_images_changed",
   instagram_carousel_changed: "instagram_carousel_changed",
+  instagram_studio_changed: "instagram_studio_changed",
+  instagram_studio_text_overflow: "instagram_studio_text_overflow",
+  instagram_studio_media_required: "instagram_studio_media_required",
+  instagram_studio_export_failed: "instagram_studio_export_failed",
+  instagram_studio_export_busy: "instagram_studio_export_busy",
   content_image_crop_invalid: "content_image_crop_invalid",
   content_images_need_review: "content_images_need_review",
   content_media_pinned: "content_media_pinned",
@@ -445,17 +461,28 @@ export function errorMessage(err: unknown, fallback: string, t: ErrorTranslator)
  * string[]. A coded refusal adds `code` (see `refusalBody` in `@pubrick/shared`)
  * and changes nothing else, so this reads both shapes.
  */
-function serverFailure(raw: string): { message?: string; code?: string; runIds?: unknown } {
+function serverFailure(raw: string): {
+  message?: string;
+  code?: string;
+  runIds?: unknown;
+  shotNumber?: unknown;
+} {
   try {
-    const body = JSON.parse(raw) as { message?: unknown; code?: unknown; runIds?: unknown };
+    const body = JSON.parse(raw) as {
+      message?: unknown;
+      code?: unknown;
+      runIds?: unknown;
+      shotNumber?: unknown;
+    };
     const code = typeof body.code === "string" && body.code.length > 0 ? body.code : undefined;
+    const details = { code, runIds: body.runIds, shotNumber: body.shotNumber };
     if (typeof body.message === "string" && body.message.length > 0) {
-      return { message: body.message, code, runIds: body.runIds };
+      return { message: body.message, ...details };
     }
     if (Array.isArray(body.message) && body.message.length > 0) {
-      return { message: body.message.join(", "), code, runIds: body.runIds };
+      return { message: body.message.join(", "), ...details };
     }
-    return { code, runIds: body.runIds };
+    return details;
   } catch {
     // Not JSON (proxy error page, gateway timeout) — never surface the raw body.
     return {};
@@ -490,7 +517,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   }
   if (!res.ok) {
     const raw = await res.text();
-    const { message: detail, code, runIds } = serverFailure(raw);
+    const { message: detail, code, runIds, shotNumber } = serverFailure(raw);
     if (res.status === 401) {
       // Deliberately NOT "your session has expired". A 401 says only that the
       // request carried no valid session — which is equally true of a session
@@ -548,6 +575,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
       false,
       code ?? null,
       runIds,
+      shotNumber,
     );
   }
   return res;

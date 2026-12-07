@@ -157,3 +157,5 @@ and [pricing](https://ai.google.dev/gemini-api/docs/pricing) documentation.
 ## Instagram carousel packages
 
 Use brand photos or generated library images in an editable carousel on a saved post. For a self-hosted walkthrough with a reusable photo, see [Make a ceramics carousel](examples/instagram-carousel/README.md).
+
+For portrait video and mixed photo/video Story sequences, see [Prepare a Reel or a Story sequence](instagram-studio.md).

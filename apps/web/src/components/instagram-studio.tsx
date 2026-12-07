@@ -125,7 +125,7 @@ function ShotPreview({ shot, format }: { shot: Shot; format: Format }) {
           </p>
         )}
         {shot.text && !error && (
-          <span className="pointer-events-none absolute inset-x-3 bottom-[19%] whitespace-pre-line break-words rounded-sm bg-black/80 px-2 py-1 text-center text-sm text-white">
+          <span className="pointer-events-none absolute inset-x-3 bottom-[19%] whitespace-pre-line break-words rounded-sm bg-panel px-2 py-1 text-center text-sm text-fg">
             {shot.text}
           </span>
         )}

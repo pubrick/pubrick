@@ -38,6 +38,7 @@ import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { FeedEntryAction } from "@/components/feed-controls";
 import { InstagramCarousel } from "@/components/instagram-carousel";
+import { InstagramStudio } from "@/components/instagram-studio";
 import { MediaLibrary } from "@/components/media-library";
 import { MetaPreparations } from "@/components/meta-preparations";
 import { OriginBadge } from "@/components/origin-badge";
@@ -2753,13 +2754,22 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
       </Card>
 
       {canManageDraft && !isArchived && (
-        <InstagramCarousel
-          key={item.id}
-          contentId={item.id}
-          brandId={item.brandId}
-          title={item.title}
-          body={item.body}
-        />
+        <>
+          <InstagramCarousel
+            key={item.id}
+            contentId={item.id}
+            brandId={item.brandId}
+            title={item.title}
+            body={item.body}
+          />
+          <InstagramStudio
+            key={`studio-${item.id}`}
+            contentId={item.id}
+            brandId={item.brandId}
+            title={item.title}
+            body={item.body}
+          />
+        </>
       )}
 
       <InlineImages

@@ -1,5 +1,7 @@
 # Self-hosting Pubrick
 
+For video rendering dependencies and reverse proxy timeouts, see [Running the Instagram exporter](instagram-studio.md#running-the-exporter).
+
 ## Requirements
 
 - Docker with Compose v2

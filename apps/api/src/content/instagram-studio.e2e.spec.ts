@@ -205,8 +205,11 @@ describe.skipIf(!url)("Instagram Studio versioned storyboards", () => {
       .expect("Cache-Control", /no-store/);
     const files = unzipSync(bytes.body as Buffer);
     expect(Object.keys(files).sort()).toEqual(["01.jpg", "caption.txt", "shot-list.json"]);
-    expect(strFromU8(files["caption.txt"]!)).toContain(data.caption);
-    expect(JSON.parse(strFromU8(files["shot-list.json"]!))).toEqual([
+    const caption = files["caption.txt"];
+    const shotList = files["shot-list.json"];
+    if (!caption || !shotList) throw new Error("Missing caption or shot list");
+    expect(strFromU8(caption)).toContain(data.caption);
+    expect(JSON.parse(strFromU8(shotList))).toEqual([
       { shot: 1, direction: "Pan across the wheel", text: "Clay starts here", durationSeconds: 2 },
     ]);
     expect((await sharp(files["01.jpg"]).metadata()).height).toBe(1280);
