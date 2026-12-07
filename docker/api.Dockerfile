@@ -36,6 +36,8 @@ FROM node:22-slim
 # longer *depends* on it (see apps/api/src/auth.ts), but the shipped image
 # must not be the odd one out that says "development".
 ENV NODE_ENV=production
+# Local Instagram video rendering and multilingual caption glyphs for Sharp/Pango.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /out .
 COPY --from=build /repo/apps/api/dist ./dist

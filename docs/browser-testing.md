@@ -7,8 +7,10 @@ and is not part of CI by default (issue #14).
 
 ## Run locally
 
-Requirements: Node.js 22.12 or newer, the pinned pnpm version, Docker, and enough
-free disk space for the Chromium download and a workspace production build.
+Install Node.js 22.12 or newer, the pinned pnpm version, Docker, and FFmpeg with
+ffprobe and H.264/AAC support. Allow disk space for Chromium and a production build.
+The [Instagram studio journey](instagram-studio.md) creates three short clips,
+exports a portrait Reel and checks the order of a mixed photo/video Story.
 Run from a clean, committed working tree. The maintained browser runners resolve and
 validate Git HEAD before creating temporary resources, use the same reviewed
 PostgreSQL digest as CI, and recheck the unchanged source before reporting success.

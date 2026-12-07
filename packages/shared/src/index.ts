@@ -114,6 +114,7 @@ export {
   withHashtags,
 } from "./hashtags.js";
 export * from "./instagram-carousel.js";
+export * from "./instagram-studio.js";
 export {
   AUTH_MAIL_ADMISSION_CAP,
   AUTH_MAIL_DLQ,

@@ -742,3 +742,20 @@ describe("bounded reuse deletion recovery", () => {
     expect((error as ApiError).runIds).toEqual([]);
   });
 });
+
+describe("video export layout errors", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  it.each([
+    [422, "instagram_studio_text_overflow", 3, 3],
+    [422, "instagram_studio_text_overflow", 11, null],
+    [400, "invalid_request", 2, null],
+  ])(
+    "keeps only a bounded failing shot for a layout refusal",
+    async (status, code, shotNumber, expected) => {
+      vi.mocked(fetch).mockResolvedValue(jsonResponse(Number(status), { code, shotNumber }));
+      await expect(
+        apiBlob("/api/content/fixture/instagram-studio/reel/export"),
+      ).rejects.toMatchObject({ shotNumber: expected });
+    },
+  );
+});

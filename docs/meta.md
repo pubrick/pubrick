@@ -13,7 +13,7 @@ connecting a native account never converts them or changes their history.
 | Facebook Page | Text | 1–4096 characters (Pubrick's current saved-text limit) |
 
 Video, carousels and article images are not supported by these native modes yet.
-For manual Instagram posting, [create and export a carousel](examples/instagram-carousel/README.md) from a saved post.
+For manual Instagram posting, open a saved post to [export a carousel](examples/instagram-carousel/README.md) or [prepare a Reel or Story sequence](instagram-studio.md).
 Pubrick refuses unsupported attachments before approval and again in the worker;
 it never publishes a text substitute for an approved image. Uploaded images are
 normalized before preview. An image outside Instagram's supported dimensions

@@ -960,6 +960,13 @@
       "when": 1796657041983,
       "tag": "0137_instagram_carousels",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796658502934,
+      "tag": "0138_instagram_studios",
+      "breakpoints": true
     }
   ]
 }

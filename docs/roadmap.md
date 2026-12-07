@@ -1,10 +1,10 @@
 # Development roadmap
 
-Updated 7 December 2026. **Instagram content creation is the first development priority.** The first release should let a creator turn one of their own sources into an editable, illustrated carousel and take the finished files to Instagram. It should work on a fresh self-hosted installation before the operator has a Meta application.
+Updated 7 December 2026. **Instagram content creation is the first development priority.** A self-hosted creator can turn a saved post into an illustrated carousel, a Reel or a Story sequence and transfer the exported files to Instagram. These workflows work with the creator’s own photos and clips before the operator configures a Meta application.
 
 ## Instagram-first milestones
 
-The sequence below is the development order. Each row describes planned work. The [capability inventory](porting-status.md) records what ships today. Pubrick already supports brand knowledge, generation from a brief or source, reusable media, a manual Instagram destination and a native path for one reviewed JPEG with an optional caption. Native carousels, Reels and Stories are still future work. See the [Meta format limits](meta.md) and [existing acceptance evidence](verification/competitive-parity-meta.md).
+The first two milestones cover creation and manual handoff. Follow the [ceramics carousel example](examples/instagram-carousel/README.md) or the [three-shot Reel and Story walkthrough](instagram-studio.md) to try them. The third milestone extends native delivery to carousels and then Reels. Today the native Instagram destination accepts one reviewed JPEG with an optional caption. See the [Meta format limits](meta.md) and [capability inventory](porting-status.md).
 
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |

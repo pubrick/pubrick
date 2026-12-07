@@ -4,13 +4,11 @@ import {
   type InstagramCarousel as CarouselRecord,
   type InstagramCarouselSlide,
   INSTAGRAM_CAROUSEL_LIMITS as limits,
-  type MediaAssetDto,
 } from "@pubrick/shared";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
@@ -19,6 +17,11 @@ import {
   renderCarouselSlide,
 } from "@/lib/instagram-carousel-export";
 import { seedInstagramCarousel } from "@/lib/instagram-carousel-seed";
+import {
+  downloadStudioZip,
+  StudioMediaPicker,
+  useStudioNavigationGuard,
+} from "./instagram-studio-controls";
 
 type Props = { contentId: string; brandId: string; title: string | null; body: string };
 type Draft = Pick<CarouselRecord, "caption" | "slides">;
@@ -122,148 +125,6 @@ function SlidePreview({
   );
 }
 
-function PhotoPicker({
-  brandId,
-  mediaId,
-  onChange,
-  disabled,
-  onUploading,
-}: {
-  brandId: string;
-  mediaId: string | null;
-  onChange: (id: string | null) => void;
-  disabled: boolean;
-  onUploading: (value: boolean) => void;
-}) {
-  const t = useTranslations("InstagramCarousel");
-  const te = useTranslations("Errors");
-  const [assets, setAssets] = useState<MediaAssetDto[]>([]);
-  const [offset, setOffset] = useState(0);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
-  const id = useId();
-  const live = useRef(false);
-  const uploadLock = useRef(false);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the explicit retry counter restarts this request after failure.
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(null);
-    void api<MediaAssetDto[]>(`/api/media?brandId=${brandId}${offset ? `&offset=${offset}` : ""}`)
-      .then((page) => {
-        if (!active) return;
-        setAssets((previous) => [
-          ...new Map(
-            [...previous, ...page.filter((asset) => asset.kind === "image")].map((asset) => [
-              asset.id,
-              asset,
-            ]),
-          ).values(),
-        ]);
-        setMore(page.length === 100);
-      })
-      .catch((cause) => {
-        if (active) setError(errorMessage(cause, t("photosFailed"), te));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [brandId, offset, retry, t, te]);
-  async function upload(file: File) {
-    if (uploadLock.current) return;
-    uploadLock.current = true;
-    onUploading(true);
-    setError(null);
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      const asset = await api<MediaAssetDto>(`/api/media?brandId=${brandId}`, {
-        method: "POST",
-        body,
-      });
-      if (!live.current) return;
-      setAssets((previous) => [asset, ...previous.filter((a) => a.id !== asset.id)]);
-      onChange(asset.id);
-    } catch (cause) {
-      if (live.current) setError(errorMessage(cause, t("uploadFailed"), te));
-    } finally {
-      uploadLock.current = false;
-      if (live.current) onUploading(false);
-    }
-  }
-  return (
-    <div className="space-y-2">
-      <Select
-        label={t("photo")}
-        value={mediaId ?? ""}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value || null)}
-      >
-        <option value="">{t("noPhoto")}</option>
-        {mediaId && !assets.some((a) => a.id === mediaId) && (
-          <option value={mediaId}>{t("selectedPhoto")}</option>
-        )}
-        {assets.map((asset) => (
-          <option key={asset.id} value={asset.id}>
-            {asset.name}
-          </option>
-        ))}
-      </Select>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="text-sm font-medium" htmlFor={id}>
-          {t("upload")}
-        </label>
-        <input
-          id={id}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          disabled={disabled}
-          className="max-w-full text-sm"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void upload(file);
-          }}
-        />
-        {more && (
-          <Button
-            variant="ghost"
-            disabled={disabled || loading}
-            onClick={() => setOffset((o) => o + 100)}
-          >
-            {t("morePhotos")}
-          </Button>
-        )}
-      </div>
-      {error && (
-        <div>
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-          <Button
-            variant="ghost"
-            disabled={disabled || loading}
-            onClick={() => setRetry((r) => r + 1)}
-          >
-            {t("refreshPhotos")}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function CarouselEditor({ contentId, brandId, title, body }: Props) {
   const t = useTranslations("InstagramCarousel");
   const te = useTranslations("Errors");
@@ -314,48 +175,7 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
   }, [path, reload, t, te]);
   const dirty =
     !!draft && (!saved || saved.caption !== draft.caption || saved.slides !== draft.slides);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const guardLink = (event: MouseEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey
-      )
-        return;
-      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (
-        !(link instanceof HTMLAnchorElement) ||
-        link.hasAttribute("download") ||
-        (link.target && link.target !== "_self")
-      )
-        return;
-      const current = window.location;
-      if (
-        link.origin !== current.origin ||
-        (link.pathname === current.pathname && link.search === current.search)
-      )
-        return;
-      if (!window.confirm(t("leave"))) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    window.addEventListener("beforeunload", warn);
-    // Capture before Next Link handles the click and starts a client-side navigation.
-    document.addEventListener("click", guardLink, true);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      document.removeEventListener("click", guardLink, true);
-    };
-  }, [dirty, t]);
+  useStudioNavigationGuard(dirty, t("leave"));
   function patchSlide(change: Partial<Pick<InstagramCarouselSlide, "text" | "mediaId">>) {
     setDraft(
       (current) =>
@@ -430,17 +250,7 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
       }
       const zip = await buildCarouselZip(images, draft.caption);
       if (!live.current) return;
-      const url = URL.createObjectURL(zip);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `instagram-carousel-${contentId}.zip`;
-      document.body.append(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
+      downloadStudioZip(zip, `instagram-carousel-${contentId}.zip`);
     } catch (cause) {
       if (live.current) setError(errorMessage(cause, t("downloadFailed"), te));
     } finally {
@@ -513,7 +323,7 @@ function CarouselEditor({ contentId, brandId, title, body }: Props) {
             showCount
             onChange={(e) => patchSlide({ text: e.target.value })}
           />
-          <PhotoPicker
+          <StudioMediaPicker
             brandId={brandId}
             mediaId={slide.mediaId}
             disabled={locked}

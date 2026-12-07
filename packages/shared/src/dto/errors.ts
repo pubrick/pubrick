@@ -140,6 +140,11 @@ export const API_ERROR_CODES = [
   "content_image_not_found",
   "content_images_changed",
   "instagram_carousel_changed",
+  "instagram_studio_changed",
+  "instagram_studio_media_required",
+  "instagram_studio_export_failed",
+  "instagram_studio_text_overflow",
+  "instagram_studio_export_busy",
   "content_image_crop_invalid",
   "content_images_need_review",
   "media_invalid",
@@ -608,6 +613,7 @@ const REFUSAL_STATUS_NAME = {
   404: "Not Found",
   409: "Conflict",
   410: "Gone",
+  422: "Unprocessable Entity",
   429: "Too Many Requests",
 } as const;
 

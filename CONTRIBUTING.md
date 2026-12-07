@@ -28,6 +28,8 @@ fix needs the affected checks; repeat the full gate only if the fix changes a
 shared contract or leaves a concrete integration risk. Let one CI run verify
 the final PR head instead of pushing every intermediate commit to trigger CI.
 
+The API export tests use local `ffmpeg` and `ffprobe` binaries with H.264 and AAC support. See [running the Instagram exporter](docs/instagram-studio.md#running-the-exporter).
+
 ### Native database checks
 
 Set both `TEST_DATABASE_URL` and `DATABASE_URL` to the same loopback disposable

@@ -27,6 +27,7 @@
     "csv-stringify": "6.8.3",
     "drizzle-orm": "^0.45.2",
     "feed": "^5.2.1",
+    "fflate": "^0.8.3",
     "file-type": "21.3.4",
     "guarded-fetch": "^0.1.4",
     "html-escaper": "^3.0.3",
