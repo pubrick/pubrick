@@ -1,0 +1,19 @@
+# Make a ceramics carousel
+
+A studio is preparing a short Instagram introduction to an object in a museum collection. The editor needs a cover, two factual slides and a caption. This exercise works on a self-hosted installation with a brand and an account that can edit content.
+
+1. If this is a fresh workspace, create a brand and add the manual Instagram channel. Save a post titled **A closer look at a tea bowl**. Use these two lines as its body. If you already generate posts from brand rules and sources, you can start from a saved generated post instead.
+
+   > The bowl is made of earthenware with a black Raku glaze.
+   >
+   > It dates to the early 17th century.
+
+2. Open **Instagram carousel** on the saved post. Check the three slides against the source. Pick the [bowl photograph](tea-bowl.jpg) from the brand media library, uploading it first if needed.
+3. Shorten the glaze slide to “Earthenware with a black Raku glaze.” Move it after the date. Give the caption its own final edit. Save, reopen the post and check the wording, image and order.
+4. Check the phone preview. Download and unzip the package. It should contain three portrait JPEGs, numbered in preview order, and a UTF-8 `caption.txt`. Transfer the files to your phone and select the images in that order when making an Instagram post.
+
+The initial slide suggestions use whole excerpts of the saved text. Long passages may need to be condensed by the editor. Edits to the carousel are stored separately from the master post. The package can be prepared without a Meta account or a model call.
+
+## Source and image rights
+
+*Black Raku Tea Bowl*, Japan, early 17th century. The Metropolitan Museum of Art, Rogers Fund, 1917, accession 17.118.74. The museum marks this photograph as public domain and makes it available under CC0 through its Open Access program. The bowl belongs to the museum collection. [Collection record](https://www.metmuseum.org/art/collection/search/62898) · [Open Access policy](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access) · [Original photograph](https://images.metmuseum.org/CRDImages/as/web-large/DP247421.jpg).
