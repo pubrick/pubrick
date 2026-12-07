@@ -3,6 +3,16 @@ import { schema } from "@pubrick/db";
 /** Reviewed public data fields. New columns never become exportable implicitly. */
 export const WORKSPACE_EXPORT_TABLES = [
   {
+    key: "instagramCarousels",
+    table: schema.instagramCarousels,
+    fields: ["orgId", "brandId", "contentItemId", "revision", "caption"],
+  },
+  {
+    key: "instagramCarouselSlides",
+    table: schema.instagramCarouselSlides,
+    fields: ["orgId", "brandId", "contentItemId", "id", "position", "text", "mediaId"],
+  },
+  {
     key: "inboxReplyEvidence",
     table: schema.inboxReplyEvidence,
     fields: [

@@ -191,6 +191,7 @@ const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   claim_correction_failed: "claim_correction_failed",
   claim_correction_timed_out: "claim_correction_timed_out",
   content_images_changed: "content_images_changed",
+  instagram_carousel_changed: "instagram_carousel_changed",
   content_image_crop_invalid: "content_image_crop_invalid",
   content_images_need_review: "content_images_need_review",
   content_media_pinned: "content_media_pinned",
