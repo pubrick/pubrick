@@ -239,7 +239,8 @@ describe("weekly editorial plans", () => {
     await user.type(screen.getByLabelText(t.brief), "Unsaved editorial idea");
     await user.click(screen.getByRole("button", { name: t.enable }));
     await user.click(within(screen.getByRole("dialog")).getByLabelText(t.consent));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date("2026-10-07T09:00:00Z"));
     await act(async () => {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: t.enable }));
     });

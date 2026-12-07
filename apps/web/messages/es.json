@@ -671,7 +671,7 @@
     "filterLabel": "Estado",
     "filterAll": "Todos",
     "untitled": "(sin título)",
-    "qualityScore": "Autoevaluación del editor de IA para el borrador principal original: {score}%",
+    "qualityScore": "Autoevaluación del editor de IA del borrador principal al generarlo: {score}%",
     "qualityScoreHint": "El editor de IA evaluó el borrador principal al generarlo, antes de las versiones para cada canal y las ediciones posteriores. La puntuación no mide la exactitud de los hechos.",
     "status": {
       "draft": "Borrador",

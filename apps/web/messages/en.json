@@ -671,7 +671,7 @@
     "filterLabel": "Status",
     "filterAll": "All",
     "untitled": "(untitled)",
-    "qualityScore": "AI editor self-rating for the original master draft: {score}%",
+    "qualityScore": "AI editor self-rating for the master draft at generation: {score}%",
     "qualityScoreHint": "The AI editor rated the master draft during generation, before channel versions and later edits. The score does not measure factual accuracy.",
     "status": {
       "draft": "Draft",

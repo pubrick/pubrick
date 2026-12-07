@@ -500,10 +500,10 @@ describe("row links (Step 2)", () => {
     render(<ContentQueuePage />);
 
     expect(
-      await screen.findByText("AI editor self-rating for the original master draft: 84%"),
+      await screen.findByText("AI editor self-rating for the master draft at generation: 84%"),
     ).toHaveAttribute("title", en.Content.qualityScoreHint);
     expect(
-      screen.getAllByText(/AI editor self-rating for the original master draft:/),
+      screen.getAllByText(/AI editor self-rating for the master draft at generation:/),
     ).toHaveLength(1);
   });
 

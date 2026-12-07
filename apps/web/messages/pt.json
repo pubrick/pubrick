@@ -671,7 +671,7 @@
     "filterLabel": "Status",
     "filterAll": "Todos",
     "untitled": "(sem título)",
-    "qualityScore": "Autoavaliação do editor de IA para o rascunho principal original: {score}%",
+    "qualityScore": "Autoavaliação do editor de IA do rascunho principal na geração: {score}%",
     "qualityScoreHint": "O editor de IA avaliou o rascunho principal durante a geração, antes das versões por canal e das edições posteriores. A pontuação não mede a precisão dos factos.",
     "status": {
       "draft": "Rascunho",
