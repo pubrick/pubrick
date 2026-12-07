@@ -180,6 +180,8 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     const own = await studio();
     const other = await studio();
     const payload = { expectedRevision: 0, caption: "", slides: slides() };
+    await other.client.put(other.uri).send(payload).expect(200);
+    await own.client.get(other.uri).expect(404);
     await other.client.get(own.uri).expect(404);
     await other.client.put(own.uri).send(payload).expect(404);
     const foreignBrand = await own.client
