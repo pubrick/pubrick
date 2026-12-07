@@ -6,6 +6,7 @@ import {
   CONTENT_PAGE_SIZE,
   CONTENT_STATUSES,
   contentCreateSchema,
+  contentDisplayTitle,
   contentUpdateSchema,
   contentVersionRestoreSchema,
   DELIVERY_OUTCOMES,
@@ -30,6 +31,19 @@ import {
 
 const BRAND = "11111111-1111-4111-8111-111111111111";
 const CHANNEL = "22222222-2222-4222-8222-222222222222";
+
+describe("content display title", () => {
+  it("keeps explicit titles and recognizes posts without a title or text", () => {
+    expect(contentDisplayTitle("An editorial choice", "First line")).toBe("An editorial choice");
+    expect(contentDisplayTitle("   ", "  \r\n\t")).toBeNull();
+  });
+
+  it("uses the first nonblank line and truncates long lines without splitting an emoji", () => {
+    expect(contentDisplayTitle(null, " \r\n  Первая строка  \r\nВторая")).toBe("Первая строка");
+    expect(contentDisplayTitle("", "x".repeat(80))).toBe("x".repeat(80));
+    expect(contentDisplayTitle("", `${"x".repeat(78)}👩‍💻 more`)).toBe(`${"x".repeat(78)}…`);
+  });
+});
 
 describe("delivery receipt reconciliation", () => {
   const expectedReceipt = { id: CHANNEL, attempt: 2 };

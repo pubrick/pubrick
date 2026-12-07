@@ -1,6 +1,6 @@
 "use client";
 
-import type { ClientReviewGuest } from "@pubrick/shared";
+import { type ClientReviewGuest, contentDisplayTitle } from "@pubrick/shared";
 import { useLocale, useTranslations } from "next-intl";
 import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -104,7 +104,7 @@ export default function ClientReviewPage({ token }: { token: string }) {
               {t("expires", { date: new Date(review.expiresAt).toLocaleString(locale) })}
             </p>
             <h2 className="mt-3 text-xl font-semibold text-fg">
-              {review.preview.title || t("untitled")}
+              {contentDisplayTitle(review.preview.title, review.preview.body) ?? t("untitled")}
             </h2>
             {review.preview.images?.length ? (
               <div className="mt-4 space-y-4">

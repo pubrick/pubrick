@@ -6049,6 +6049,26 @@ describe.skipIf(!url)("content e2e", () => {
       expect(contentDetailDtoSchema.parse(fetched).body).toBe(CARD_BODY);
     });
 
+    it("labels an untitled post card with its bounded first line and preserves the saved title", async () => {
+      const agent = await orgAgent();
+      const { brandId, channelId } = await brandWithChannel(agent);
+      const body = `First line${"x".repeat(90)}\nLater paragraph.`;
+      const created = await agent
+        .post("/api/content")
+        .send({ brandId, body, channelIds: [channelId] })
+        .expect(201);
+
+      const [row] = (await agent.get("/api/content").expect(200)).body;
+      expect(contentListItemDtoSchema.parse(row)).toMatchObject({
+        id: created.body.id,
+        title: null,
+        titlePreview: `First line${"x".repeat(69)}…`,
+      });
+      expect(row).not.toHaveProperty("body");
+      const detail = (await agent.get(`/api/content/${created.body.id}`).expect(200)).body;
+      expect(detail).toMatchObject({ title: null, body });
+    });
+
     /**
      * THE CHANNEL STRIP IS IN CREATION ORDER, on the card and on the item.
      *

@@ -12,6 +12,7 @@ import type {
 import {
   CONTENT_REUSE_ELIGIBLE_STATUSES,
   COVER_SUPPORTED_PLATFORMS,
+  contentDisplayTitle,
   contentUpdateSchema,
   hasOrganizationRole,
   isManualPlatform,
@@ -47,6 +48,7 @@ import { DimmedTextarea } from "@/components/ui/dimmed-textarea";
 import { Input } from "@/components/ui/input";
 import { Menu } from "@/components/ui/menu";
 import { Modal } from "@/components/ui/modal";
+import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { usePoll } from "@/hooks/use-poll";
@@ -71,6 +73,7 @@ import {
   channelLabel as platformChannelLabel,
   platformName,
 } from "@/lib/platform";
+import { ChannelCopyReview } from "./channel-copy-review";
 import { ClaimEvidence } from "./claim-evidence";
 import { ClientReviewLink } from "./client-review-link";
 import { type ComposerState, ComposerTabs, composerPanelId, composerTabId } from "./composer-tabs";
@@ -2124,6 +2127,9 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
         ) : (
           <p className="whitespace-pre-wrap break-words text-sm text-fg">{previewText}</p>
         )}
+        {adaptation.id === activeAdaptationId && (
+          <ChannelCopyReview text={previewText} input={currentItem.runInput} />
+        )}
         {previewText.length > limit && (
           <p role="alert" className="mt-3 text-sm text-danger">
             {channel?.platform === "telegram" && supportedVideo
@@ -2159,7 +2165,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
   if (!item) {
     return (
-      <AppShell title={tc("untitled")}>
+      <AppShell title={error ? null : <Skeleton lines={1} className="w-40" />}>
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}
@@ -2338,7 +2344,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
   return (
     <AppShell
-      title={item.title || tc("untitled")}
+      title={contentDisplayTitle(item.title, item.body) ?? tc("untitled")}
       /*
        * ONE control in the primary slot (constitution: never two primary
        * buttons on one screen). It used to hold Approve AND Reject side by

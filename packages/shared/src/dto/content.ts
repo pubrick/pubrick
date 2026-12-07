@@ -907,6 +907,24 @@ export const adaptationListDtoSchema = adaptationDtoSchema.omit({
 });
 export type AdaptationListDto = z.infer<typeof adaptationListDtoSchema>;
 
+const TITLE_PREVIEW_LENGTH = 80;
+
+/** A display-only label shared by queue cards and views that already have the saved body. */
+export function contentDisplayTitle(title: string | null, body?: string): string | null {
+  if (title?.trim()) return title;
+  const line = body
+    ?.trimStart()
+    .split(/[\r\n\u2028\u2029]/, 1)[0]
+    ?.trimEnd();
+  if (!line) return null;
+  if (line.length <= TITLE_PREVIEW_LENGTH) return line;
+
+  // Reserve space for the ellipsis and keep emoji and other graphemes intact.
+  const segments = new Intl.Segmenter().segment(line);
+  const end = segments.containing(TITLE_PREVIEW_LENGTH - 1)?.index ?? TITLE_PREVIEW_LENGTH - 1;
+  return `${line.slice(0, end).trimEnd()}…`;
+}
+
 /**
  * ONE CARD OF THE QUEUE — `GET /api/content`, one element.
  *
@@ -938,6 +956,7 @@ export const contentListItemDtoSchema = z.strictObject({
   id: z.string().uuid(),
   brandId: z.string().uuid(),
   title: z.string().nullable(),
+  titlePreview: z.string().min(1).max(TITLE_PREVIEW_LENGTH).optional(),
   status: z.enum(CONTENT_STATUSES),
   origin: z.enum(CONTENT_ORIGINS),
   bodyIsAiVerbatim: z.boolean(),

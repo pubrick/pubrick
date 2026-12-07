@@ -542,6 +542,30 @@ beforeEach(() => {
   } as unknown as ReturnType<typeof authClient.useActiveOrganization>);
 });
 
+it("waits for the saved post before labeling it untitled", async () => {
+  const item = makeItem({ title: null, body: " " });
+  let finishLoad!: (loaded: ContentItem) => void;
+  const loading = new Promise<ContentItem>((resolve) => {
+    finishLoad = resolve;
+  });
+  installBaseHandlers({ current: item }, [], (path) =>
+    path === `/api/content/${item.id}` ? loading : undefined,
+  );
+  await renderAsync(<ContentItemPage params={Promise.resolve({ id: item.id })} />);
+  expect(screen.queryByRole("heading", { name: en.Content.untitled })).not.toBeInTheDocument();
+  await act(async () => finishLoad(item));
+  expect(await screen.findByRole("heading", { name: en.Content.untitled })).toBeVisible();
+});
+
+it("labels an untitled post heading with its saved first line", async () => {
+  const item = makeItem({ title: null, body: "\n  Our first workshop  \nBook your place." });
+  installBaseHandlers({ current: item }, []);
+  await renderAsync(<ContentItemPage params={Promise.resolve({ id: item.id })} />);
+  expect(
+    await screen.findByRole("heading", { name: "Our first workshop", level: 1 }),
+  ).toBeVisible();
+});
+
 describe("assignment permission wiring", () => {
   it.each([
     { roles: ["author", "editor"], expected: true },
@@ -3030,6 +3054,79 @@ describe("restoring saved text", () => {
 });
 
 describe("per-channel override (Step 6)", () => {
+  it("compares the literal channel copy including edited tags with the saved source", async () => {
+    const adaptation = makeAdaptation({
+      body: "Ceramic mugs. Ships tomorrow.\n\n#ceramic #handmademugs",
+      hashtags: ["ceramic", "handmademugs"],
+      cta: "Private CTA",
+    });
+    const runInput: RunInput = {
+      kind: "source",
+      text: "Mention shipping.",
+      sourceUrl: null,
+      material: "Ceramic mugs.\n#ceramic",
+      channelIds: ["11111111-1111-4111-8111-111111111111"],
+    };
+    installBaseHandlers(
+      { current: makeItem({ body: "Ceramic mugs.", adaptations: [adaptation], runInput }) },
+      [],
+    );
+    await renderAsync(<ContentItemPage params={Promise.resolve({ id: "c1" })} />);
+    const user = userEvent.setup();
+    const review = await screen.findByRole("region", { name: "Compare with saved source text" });
+    expect(
+      within(review)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent),
+    ).toEqual(["#handmademugs", "Ships tomorrow."]);
+    await user.click(screen.getByText(en.Publish.channelMetadata));
+    fireEvent.change(screen.getByRole("textbox", { name: en.Publish.hashtagsLabel }), {
+      target: { value: "ceramic" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Override for / }), {
+      target: { value: "" },
+    });
+    expect(within(review).queryByRole("listitem")).toBeNull();
+    expect(
+      within(review).getByText(
+        "All preview sentences and hashtags also appear in the comparison text. Check the facts before publishing.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("distinguishes 10 mW from 10 MW in channel sentences even after an opening hashtag", async () => {
+    const runInput: RunInput = {
+      kind: "source",
+      text: null,
+      sourceUrl: null,
+      material: "#Lab measured 10 mW.\n\n#power",
+      channelIds: ["11111111-1111-4111-8111-111111111111"],
+    };
+    const adaptation = makeAdaptation({
+      body: "#Lab measured 10 MW.\n\n#POWER",
+      hashtags: ["POWER"],
+    });
+    installBaseHandlers({ current: makeItem({ adaptations: [adaptation], runInput }) }, []);
+    await renderAsync(<ContentItemPage params={Promise.resolve({ id: "c1" })} />);
+    const review = await screen.findByRole("region", { name: en.Publish.comparisonSource });
+    expect(within(review).getByRole("listitem")).toHaveTextContent("#Lab measured 10 MW.");
+  });
+
+  it("identifies a brief as the comparison text when the run has no pasted source", async () => {
+    const runInput: RunInput = {
+      kind: "brief",
+      text: "Describe the ceramic mug.",
+      channelIds: ["11111111-1111-4111-8111-111111111111"],
+    };
+    installBaseHandlers(
+      { current: makeItem({ adaptations: [makeAdaptation({ body: "#handmademugs" })], runInput }) },
+      [],
+    );
+    await renderAsync(<ContentItemPage params={Promise.resolve({ id: "c1" })} />);
+    const review = await screen.findByRole("region", { name: "Compare with saved brief" });
+    expect(within(review).getByRole("listitem")).toHaveTextContent("#handmademugs");
+  });
+
   it("previews the exact hashtag suffix and keeps CTA outside the sent text", async () => {
     const adaptation = makeAdaptation({ body: "Saved text" });
     const served = { current: makeItem({ adaptations: [adaptation] }) };

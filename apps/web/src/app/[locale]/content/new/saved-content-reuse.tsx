@@ -5,6 +5,7 @@ import {
   type ContentReuseCreate,
   type ContentReuseSourcePreview,
   type ContentType,
+  contentDisplayTitle,
   contentReuseCreateSchema,
   contentReuseResultSchema,
   contentReuseSourcePreviewSchema,
@@ -233,7 +234,9 @@ function SavedContentReuseForm({ sourceId }: { sourceId: string }) {
         )}
         {preview && (
           <>
-            <h2 className="font-medium">{preview.title?.trim() ? preview.title : t("untitled")}</h2>
+            <h2 className="font-medium">
+              {contentDisplayTitle(preview.title, preview.material) ?? t("untitled")}
+            </h2>
             <p className="mt-1 text-sm text-fg-secondary">
               {t("revision", { revision: preview.bodyRevision })}
             </p>

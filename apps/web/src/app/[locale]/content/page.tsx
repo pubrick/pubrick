@@ -6,6 +6,7 @@ import {
   type ContentAssignmentFilter,
   type ContentAssignmentSummary,
   contentAssignmentFilterSchema,
+  contentDisplayTitle,
   hasOrganizationRole,
   isPublishablePlatform,
   type PublishFailureReason,
@@ -130,6 +131,7 @@ type ContentItem = {
   id: string;
   brandId?: string;
   title: string | null;
+  titlePreview?: string;
   status: ContentStatus;
   origin: ContentOrigin;
   /**
@@ -860,6 +862,7 @@ export default function ContentQueuePage() {
    * copy. A one-click retry in a list is exactly how that second copy happens.
    */
   function renderItem(item: ContentItem) {
+    const title = contentDisplayTitle(item.title, item.titlePreview) ?? t("untitled");
     const failed =
       item.status === "failed" &&
       item.adaptations.every((adaptation) => adaptation.deliveryOutcome === "failed");
@@ -891,7 +894,7 @@ export default function ContentQueuePage() {
                     (batchBrandId !== null && batchBrandId !== item.brandId) ||
                     (!batchIds.includes(item.id) && batchIds.length >= CONTENT_BATCH_REVIEW_LIMIT)
                   }
-                  aria-label={tb("select", { title: item.title || t("untitled") })}
+                  aria-label={tb("select", { title })}
                   onChange={(event) =>
                     setBatchIds((selected) =>
                       event.target.checked
@@ -917,7 +920,7 @@ export default function ContentQueuePage() {
             onKeyDown={navigateReview}
             className={`inline-flex min-h-11 min-w-11 items-center rounded-control text-[15px] font-semibold hover:text-accent ${failed ? "text-danger" : "text-fg"}`}
           >
-            {item.title || t("untitled")}
+            {title}
           </Link>
           <OriginBadge origin={deriveOrigin(item)} />
           <span className="text-xs font-normal text-fg-secondary">

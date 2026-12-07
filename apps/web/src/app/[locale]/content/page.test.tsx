@@ -483,16 +483,28 @@ describe("filtering (Step 2)", () => {
 });
 
 describe("row links (Step 2)", () => {
+  it("labels an untitled post link with its saved first line", async () => {
+    installHandlers([], () => [
+      { ...item("draft", "", "draft"), title: null, titlePreview: "Our first workshop" },
+    ]);
+    render(<ContentQueuePage />);
+    expect(await screen.findByRole("link", { name: "Our first workshop" })).toHaveAttribute(
+      "href",
+      "/en/content/draft",
+    );
+  });
+
   it("shows the editor self-rating only when the draft carries one", async () => {
     const rated = { ...item("rated", "Rated post", "draft", [], "ai"), qualityScore: 0.84 };
     installHandlers([], () => [rated, item("human", "Human post", "draft")]);
     render(<ContentQueuePage />);
 
-    expect(await screen.findByText("Editor self-rating 84%")).toHaveAttribute(
-      "title",
-      en.Content.qualityScoreHint,
-    );
-    expect(screen.getAllByText(/Editor self-rating/)).toHaveLength(1);
+    expect(
+      await screen.findByText("AI editor self-rating for the original master draft: 84%"),
+    ).toHaveAttribute("title", en.Content.qualityScoreHint);
+    expect(
+      screen.getAllByText(/AI editor self-rating for the original master draft:/),
+    ).toHaveLength(1);
   });
 
   it("links each row to its own content item", async () => {

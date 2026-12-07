@@ -32,6 +32,7 @@ import {
   type ContentUpdate,
   type ContentVersionRestore,
   contentAssignmentFilterSchema,
+  contentDisplayTitle,
   type DeliveryAssertion,
   type DraftRevisionImagePlan,
   type DraftRevisionProposal,
@@ -1581,23 +1582,13 @@ export class ContentRepository {
       // The gate's question, on the card. See `get` for why the badge is a
       // boolean the server computes rather than a comparison the browser runs.
       const evidence = aiEvidence.get(item.id) ?? NO_AI_EVIDENCE;
-      // `body` is READ and not RETURNED, and the two halves of that have
-      // different reasons. It is read because the badge below is
-      // `allSentencesAi` asked of this very text — the same formula the publish
-      // gate runs — and there is no answering that without the body. It is not
-      // returned because nothing on the queue screen renders it: the card shows
-      // a title, a status, a badge and a channel strip (`apps/web/src/app/
-      // [locale]/content/page.tsx`, whose `ContentItem` type has never had a
-      // `body`). So the saving is the WIRE and the browser's five-second poll,
-      // not the database read — see `ITEM_COLUMNS`. This line IS the list's
-      // projection; there is no narrower SELECT behind it.
-      //
-      // `cursorAt` leaves by the same door and for a plainer reason: it is the
-      // sort key rendered for the CURSOR, and a caller that read it off a row
-      // would be reading the ordering this api reserves the right to change.
+      // The poll needs the full body for the provenance verdict, but only a
+      // bounded first-line label crosses the wire when the saved title is blank.
       const { body, cursorAt: _cursorAt, assignment: savedAssignment, ...card } = item;
+      const titlePreview = card.title?.trim() ? null : contentDisplayTitle(null, body);
       return {
         ...card,
+        ...(titlePreview ? { titlePreview } : {}),
         // The optional wire field omits only the never-created default. A cleared
         // assignment still carries its saved revision, and unavailable members retain their identity.
         ...(savedAssignment.revision === 0 && savedAssignment.assignee === null

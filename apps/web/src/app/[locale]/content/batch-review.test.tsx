@@ -84,6 +84,18 @@ beforeEach(() => {
 });
 
 describe("explicit batch review", () => {
+  it("labels an untitled post and its acknowledgment with its saved first line", async () => {
+    const result = snapshot();
+    const [post] = result.items;
+    if (!post) throw new Error("Missing draft fixture");
+    post.title = null;
+    post.body = "Our first workshop\nBook your place.";
+    route(result);
+    render(<BatchReview {...props} />);
+    expect(await screen.findByRole("heading", { name: "Our first workshop" })).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Our first workshop/ })).toBeVisible();
+  });
+
   it("shows saved rich master, exact channel body and brand before requiring each acknowledgment", async () => {
     const user = userEvent.setup();
     render(<BatchReview {...props} />);

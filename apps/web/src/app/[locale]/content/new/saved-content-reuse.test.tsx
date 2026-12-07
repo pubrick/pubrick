@@ -59,6 +59,20 @@ async function prepare(locale: "en" | "ru" = "en") {
   return { user, dialog: screen.getByRole("dialog") };
 }
 describe("saved master compose", () => {
+  it("labels an untitled post in the source preview and confirmation with its saved first line", async () => {
+    const source = { ...preview, title: null, material: "Our first workshop\nBook your place." };
+    mockApi.mockImplementation(async (path) =>
+      path.endsWith("/reuse-source")
+        ? source
+        : [{ id: CHANNEL, name: "Manual", platform: "vc_ru" }],
+    );
+    const { dialog } = await prepare();
+    expect(
+      screen.getByRole("heading", { name: "Our first workshop", hidden: true }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Our first workshop ·/)).toBeVisible();
+  });
+
   it("preview, choices, modal opening and cancel produce no generation; confirmed input is a strict shared DTO", async () => {
     const { user, dialog } = await prepare();
     expect(posts()).toHaveLength(0);

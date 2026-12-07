@@ -25,6 +25,17 @@ beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("guest client review", () => {
+  it("labels an untitled post for the guest using its saved first line", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse(200, {
+        ...preview,
+        preview: { ...preview.preview, title: null, body: "Our first workshop\nBook your place." },
+      }),
+    );
+    render(<ClientReviewPage token="capability-token" />);
+    expect(await screen.findByRole("heading", { name: "Our first workshop" })).toBeVisible();
+  });
+
   it("shows an attached video with explicit playback controls", async () => {
     vi.mocked(fetch).mockResolvedValue(
       jsonResponse(200, {

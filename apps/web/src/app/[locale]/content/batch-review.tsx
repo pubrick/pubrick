@@ -4,6 +4,7 @@ import {
   type ContentBatchReviewDto,
   contentBatchReviewDtoSchema,
   contentBatchReviewResultSchema,
+  contentDisplayTitle,
 } from "@pubrick/shared";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -186,7 +187,7 @@ export function BatchReview({ open, brandId, itemIds, onClose, onQueued }: Props
           {preview.items.map((item) => (
             <Card key={item.id}>
               <h3 className="mb-2 break-words font-semibold text-fg">
-                {item.title ?? t("untitled")}
+                {contentDisplayTitle(item.title, item.body) ?? t("untitled")}
               </h3>
               <h4 className="mb-1 text-xs font-semibold text-fg-secondary">{t("master")}</h4>
               {item.richBodyHtml ? (
@@ -289,7 +290,9 @@ export function BatchReview({ open, brandId, itemIds, onClose, onQueued }: Props
                       )
                     }
                   />
-                  {t("acknowledge", { title: item.title ?? t("untitled") })}
+                  {t("acknowledge", {
+                    title: contentDisplayTitle(item.title, item.body) ?? t("untitled"),
+                  })}
                 </label>
               )}
             </Card>

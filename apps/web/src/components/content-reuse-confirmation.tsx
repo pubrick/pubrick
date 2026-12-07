@@ -1,6 +1,6 @@
 "use client";
 
-import type { ContentType } from "@pubrick/shared";
+import { type ContentType, contentDisplayTitle } from "@pubrick/shared";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -60,8 +60,10 @@ export function ContentReuseConfirmation({
         <div>
           <dt className="text-fg-secondary">{t("source")}</dt>
           <dd className="text-fg">
-            {sourceUnavailable ? t("unavailable") : title?.trim() ? title : t("untitled")} ·{" "}
-            {t("revision", { revision })}
+            {sourceUnavailable
+              ? t("unavailable")
+              : (contentDisplayTitle(title, material) ?? t("untitled"))}{" "}
+            · {t("revision", { revision })}
           </dd>
         </div>
         <div>
