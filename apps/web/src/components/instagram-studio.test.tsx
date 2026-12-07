@@ -133,13 +133,24 @@ describe("Instagram Studio", () => {
       "src",
       `/api/media/${photo.id}/file`,
     );
+    expect(
+      screen.getByText(
+        "A photo Story exports as a still JPEG. Its duration is recorded in the shot list.",
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Shot 1" }));
     await screen.findByLabelText(video.name);
+    expect(
+      screen.queryByText(
+        "A photo Story exports as a still JPEG. Its duration is recorded in the shot list.",
+      ),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download ZIP" }));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     expect(apiBlob).toHaveBeenCalledWith(`${path}stories/export`, {
       method: "POST",
       body: JSON.stringify({ expectedRevision: 3 }),
+      signal: expect.any(AbortSignal),
     });
     expect(create).toHaveBeenCalledOnce();
     const uploaded = { ...video, id: "53000000-0000-4000-8000-000000000005", name: "Kiln.mp4" };
@@ -153,5 +164,63 @@ describe("Instagram Studio", () => {
     await screen.findByText("Saved");
     const save = vi.mocked(api).mock.calls.find(([, init]) => init?.method === "PUT");
     expect(JSON.parse(String(save?.[1]?.body)).shots).toEqual([{ ...a, mediaId: uploaded.id }, b]);
+  });
+  it("cancels the active export when leaving the editor", async () => {
+    serve();
+    vi.mocked(apiBlob).mockImplementation(
+      (_url, init) =>
+        new Promise<Blob>((_, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        }),
+    );
+    const view = render(<InstagramStudio {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download ZIP" }));
+    const signal = vi.mocked(apiBlob).mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("names the shot with excessive line breaks before rendering and allows a correction", async () => {
+    serve({ ...project, shots: [a, { ...b, text: Array(24).fill("a").join("\n") }] });
+    await open();
+    expect(
+      await screen.findByText(
+        "Shot 2 has too much on-screen text. Shorten it or remove line breaks.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download ZIP" })).toBeDisabled();
+    expect(apiBlob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Shot 2" }));
+    fireEvent.change(screen.getByLabelText("On-screen text"), {
+      target: { value: "Three glazes" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved");
+    expect(screen.getByRole("button", { name: "Download ZIP" })).toBeEnabled();
+  });
+
+  it("selects the exact shot rejected by the renderer for wrapped text", async () => {
+    serve();
+    const failure = new ApiError(
+      422,
+      "Layout overflow",
+      false,
+      "instagram_studio_text_overflow",
+      undefined,
+      2,
+    );
+    vi.mocked(apiBlob).mockRejectedValue(failure);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Download ZIP" }));
+    expect(
+      await screen.findByText(
+        "Shot 2 has too much on-screen text. Shorten it or remove line breaks.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("On-screen text")).toHaveValue(b.text);
   });
 });

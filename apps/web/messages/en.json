@@ -1691,6 +1691,7 @@
     "reuseDeleteDisclosure": "Removing a source erases its retained input and checkpoints from related terminal runs. Independent generated drafts, their versions, publications and provider-held requests remain."
   },
   "Errors": {
+    "instagram_studio_text_overflow": "The on-screen text does not fit. Shorten it or remove line breaks.",
     "instagram_studio_export_busy": "Another export is running. Try again when it finishes.",
     "instagram_studio_export_failed": "Could not render the saved media. Check the files, replace unreadable clips or photos and try again.",
     "instagram_studio_media_required": "Add a photo or clip to every shot and save the project before exporting.",
@@ -2366,6 +2367,8 @@
     "diagnosticsLimit": "This is an observed snapshot, not a prediction of the next scheduler decision."
   },
   "InstagramStudio": {
+    "stillDuration": "A photo Story exports as a still JPEG. Its duration is recorded in the shot list.",
+    "overflow": "Shot {n} has too much on-screen text. Shorten it or remove line breaks.",
     "title": "Reels and Stories",
     "hint": "Build a vertical video or a Story sequence from this post and your photos or clips.",
     "reel": "Reel",

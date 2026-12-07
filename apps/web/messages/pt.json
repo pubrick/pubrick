@@ -1691,6 +1691,7 @@
     "reuseDeleteDisclosure": "Remover uma fonte apaga a entrada e os resultados intermédios retidos das execuções relacionadas terminadas. Os rascunhos independentes, as versões, publicações e pedidos retidos pelo fornecedor permanecem."
   },
   "Errors": {
+    "instagram_studio_text_overflow": "O texto na tela não cabe. Encurte o texto ou remova quebras de linha.",
     "instagram_studio_export_busy": "Outra exportação está em andamento. Tente novamente quando terminar.",
     "instagram_studio_export_failed": "Não foi possível processar os arquivos. Verifique-os, substitua fotos ou clipes ilegíveis e tente novamente.",
     "instagram_studio_media_required": "Adicione uma foto ou um clipe a cada cena e salve o projeto antes de exportar.",
@@ -2366,6 +2367,8 @@
     "diagnosticsLimit": "Este é um retrato observado, não uma previsão da próxima decisão do agendador."
   },
   "InstagramStudio": {
+    "stillDuration": "Um Story com foto é exportado como imagem JPEG. A duração fica registrada na lista de cenas.",
+    "overflow": "O texto na tela não cabe na cena {n}. Encurte o texto ou remova quebras de linha.",
     "title": "Reels e Stories",
     "hint": "Crie um vídeo vertical ou uma sequência de Stories com esta publicação e suas fotos ou clipes.",
     "reel": "Reel",

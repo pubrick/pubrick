@@ -65,7 +65,7 @@ function StudioCard(props: Props) {
   );
 }
 
-function ShotPreview({ shot }: { shot: Shot }) {
+function ShotPreview({ shot, format }: { shot: Shot; format: Format }) {
   const t = useTranslations("InstagramStudio");
   const te = useTranslations("Errors");
   const [asset, setAsset] = useState<MediaAssetDto | null>(null);
@@ -131,6 +131,9 @@ function ShotPreview({ shot }: { shot: Shot }) {
         )}
       </div>
       <p className="text-center text-xs text-fg-secondary">{t("sourcePreview")}</p>
+      {ready && asset.kind === "image" && format === "stories" && (
+        <p className="text-xs text-fg-secondary">{t("stillDuration")}</p>
+      )}
     </div>
   );
 }
@@ -162,6 +165,7 @@ function StudioEditor({
   const [reload, setReload] = useState(0);
   const live = useRef(false);
   const locked = useRef(false);
+  const activeExport = useRef<AbortController | null>(null);
   const dirty =
     !!draft && (!saved || draft.caption !== saved.caption || draft.shots !== saved.shots);
   useEffect(() => {
@@ -174,6 +178,7 @@ function StudioEditor({
     live.current = true;
     return () => {
       live.current = false;
+      activeExport.current?.abort();
     };
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry and Replace load the saved project again.
@@ -236,17 +241,30 @@ function StudioEditor({
           setDraft({ caption: value.caption, shots: value.shots });
         }
       } else {
+        activeExport.current = new AbortController();
         const file = await apiBlob(`${path}/export`, {
           method: "POST",
           body: JSON.stringify({ expectedRevision }),
+          signal: activeExport.current.signal,
         });
         if (live.current) downloadStudioZip(file, `instagram-${format}-${contentId}.zip`);
       }
     } catch (cause) {
       if (!live.current) return;
+      if (
+        cause instanceof ApiError &&
+        cause.code === "instagram_studio_text_overflow" &&
+        cause.shotNumber &&
+        cause.shotNumber <= draft.shots.length
+      ) {
+        setSelected(cause.shotNumber - 1);
+        setError(t("overflow", { n: cause.shotNumber }));
+        return;
+      }
       if (cause instanceof ApiError && cause.code === "instagram_studio_changed") setConflict(true);
       setError(errorMessage(cause, t(action === "save" ? "saveFailed" : "downloadFailed"), te));
     } finally {
+      activeExport.current = null;
       locked.current = false;
       if (live.current) setBusy(null);
     }
@@ -274,6 +292,9 @@ function StudioEditor({
   const blocked = !!busy || loading;
   const count = draft.shots.length;
   const incomplete = draft.shots.some((s) => !s.mediaId);
+  // Twelve explicit lines cannot fit the 270px safe area at the renderer’s minimum 32px type.
+  // Font-dependent wrapping is checked by the actual renderer at export.
+  const overflow = draft.shots.findIndex((s) => s.text.trim().split(/\r\n|[\r\n]/).length >= 12);
   return (
     <div className="space-y-4">
       <nav aria-label={t("shotList")} className="flex gap-2 overflow-x-auto pb-2">
@@ -295,7 +316,7 @@ function StudioEditor({
         ))}
       </nav>
       <div className="grid gap-4 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
-        <ShotPreview shot={shot} />
+        <ShotPreview shot={shot} format={format} />
         <div className="min-w-0 space-y-3">
           <Textarea
             label={t("text")}
@@ -405,6 +426,11 @@ function StudioEditor({
         {t(format === "reel" ? "reelHandoff" : "storiesHandoff")}
       </p>
       {alert}
+      {overflow >= 0 && (
+        <p role="alert" className="text-sm text-danger">
+          {t("overflow", { n: overflow + 1 })}
+        </p>
+      )}
       {conflict && (
         <Button variant="secondary" disabled={blocked} onClick={() => setReload((r) => r + 1)}>
           {t("reload")}
@@ -416,7 +442,7 @@ function StudioEditor({
         </Button>
         <Button
           variant="secondary"
-          disabled={blocked || conflict || dirty || incomplete}
+          disabled={blocked || conflict || dirty || incomplete || overflow >= 0}
           onClick={() => void submit("export")}
         >
           {busy === "export" ? t("exporting") : t("download")}
