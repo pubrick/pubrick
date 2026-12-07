@@ -6528,11 +6528,12 @@ export class ContentRepository {
       .from(schema.contentItems)
       .where(and(eq(schema.contentItems.orgId, orgId), eq(schema.contentItems.id, id)))
       .limit(1);
-    await requireNativeMetaDelivery(
+    const preparedInstagramChannels = await requireNativeMetaDelivery(
       orgId,
       tx,
       id,
       platforms.map((channel) => channel.id),
+      expectedReviewFingerprint !== null || postingTimes !== null,
     );
     const coveredItem = cover[0];
     if (coveredItem?.id && coveredItem.videoId) {
@@ -6587,7 +6588,11 @@ export class ContentRepository {
     }
     if (coveredItem?.videoId) {
       if (
-        platforms.some((channel) => !["telegram", "vk"].includes(channel.platform)) ||
+        platforms.some(
+          (channel) =>
+            !preparedInstagramChannels.has(channel.id) &&
+            !["telegram", "vk"].includes(channel.platform),
+        ) ||
         manualReady.length
       ) {
         throw conflict(

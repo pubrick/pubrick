@@ -1,8 +1,11 @@
-import { createHash } from "node:crypto";
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { readBoundedFile, schema } from "@pubrick/db";
-import { type MetaMediaAccess, openMetaMediaAccess } from "@pubrick/shared";
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { instagramPublicationRevisionMatches, readVerifiedFileRange, schema } from "@pubrick/db";
+import {
+  INSTAGRAM_REEL_MAX_BYTES,
+  type MetaMediaAccess,
+  openMetaMediaAccess,
+} from "@pubrick/shared";
+import { and, eq, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { env, metaApplications } from "../env";
 import { mediaPath } from "./media.repository";
@@ -60,7 +63,17 @@ export class MetaMediaRepository {
           eq(schema.contentItems.brandId, claim.identity.brandId),
           notInArray(schema.contentItems.status, ["rejected", "archived"]),
           sql`coalesce(${schema.adaptations.body}, ${schema.contentItems.body}) = ${stage.frozenInput}->>'text'`,
-          eq(schema.contentItems.coverMediaId, claim.image.mediaId),
+          or(
+            and(
+              sql`${schema.adaptations.instagramPublication} is null`,
+              sql`not (${stage.frozenInput} ? 'instagramPublication')`,
+              eq(schema.contentItems.coverMediaId, claim.image.mediaId),
+            ),
+            and(
+              sql`${schema.adaptations.instagramPublication} = ${stage.frozenInput}->'instagramPublication'`,
+              instagramPublicationRevisionMatches(),
+            ),
+          ),
           eq(schema.channels.brandId, claim.identity.brandId),
           eq(schema.channels.platform, "instagram_native"),
           eq(schema.channels.connectionGeneration, claim.identity.credentialGeneration),
@@ -71,25 +84,44 @@ export class MetaMediaRepository {
           ),
           isNotNull(schema.channels.credentialsEncrypted),
           sql`${schema.channels.connectionExpiresAt} > clock_timestamp()`,
-          eq(schema.mediaAssets.kind, "image"),
-          eq(schema.mediaAssets.mimeType, "image/jpeg"),
-          eq(schema.mediaAssets.width, claim.image.width),
-          eq(schema.mediaAssets.height, claim.image.height),
+          eq(schema.mediaAssets.kind, claim.image.mimeType === "image/jpeg" ? "image" : "video"),
+          eq(schema.mediaAssets.mimeType, claim.image.mimeType),
+          claim.image.mimeType === "image/jpeg"
+            ? eq(schema.mediaAssets.width, claim.image.width)
+            : undefined,
+          claim.image.mimeType === "image/jpeg"
+            ? eq(schema.mediaAssets.height, claim.image.height)
+            : undefined,
           eq(schema.mediaAssets.byteSize, claim.image.byteSize),
         ),
       );
-    const image = row?.image.image;
-    return (
-      !!image &&
-      image.mediaId === claim.image.mediaId &&
-      image.sha256 === claim.image.sha256 &&
-      image.byteSize === claim.image.byteSize &&
-      image.width === claim.image.width &&
-      image.height === claim.image.height
+    if (!row) return false;
+    const assets =
+      row.image.instagramPublication?.assets ?? (row.image.image ? [row.image.image] : []);
+    return assets.some(
+      (asset) =>
+        asset.mediaId === claim.image.mediaId &&
+        asset.mimeType === claim.image.mimeType &&
+        asset.width === claim.image.width &&
+        asset.height === claim.image.height &&
+        asset.byteSize === claim.image.byteSize &&
+        asset.sha256 === claim.image.sha256,
     );
   }
 
-  async file(orgId: string, token: string): Promise<Buffer> {
+  // Keep the reservation until Express flushes (or the client closes), including slow downloads.
+  private reservedBytes = 0;
+  async file(
+    orgId: string,
+    token: string,
+    requestedRange: (size: number) => { start: number; end: number } | false | undefined,
+    headOnly: boolean,
+  ) {
+    let reserved = 0;
+    const release = () => {
+      this.reservedBytes -= reserved;
+      reserved = 0;
+    };
     try {
       const [clock] = await db
         .select({ now: sql<Date>`clock_timestamp()` })
@@ -103,21 +135,37 @@ export class MetaMediaRepository {
         env.APP_ENCRYPTION_KEY,
         new Date(clock.now).getTime(),
       );
-      if (claim.image.byteSize > 8_000_000 || !(await this.authorized(orgId, claim)))
-        throw new Error();
-      const bytes = await readBoundedFile(
-        mediaPath(claim.image.mediaId),
+      const isVideo = claim.image.mimeType === "video/mp4";
+      const limit = isVideo ? INSTAGRAM_REEL_MAX_BYTES : 8_000_000;
+      if (claim.image.byteSize > limit || !(await this.authorized(orgId, claim))) throw new Error();
+      const requested = isVideo ? requestedRange(claim.image.byteSize) : undefined;
+      const range =
+        requested === false || headOnly
+          ? null
+          : (requested ?? { start: 0, end: claim.image.byteSize - 1 });
+      const memory = (range ? range.end - range.start + 1 : 0) + 64 * 1024;
+      if (this.reservedBytes + memory > 2 * (INSTAGRAM_REEL_MAX_BYTES + 64 * 1024))
+        throw new ServiceUnavailableException("Media service is busy");
+      reserved = memory;
+      this.reservedBytes += reserved;
+      const bytes = await readVerifiedFileRange(
+        mediaPath(claim.image.mediaId, isVideo ? "video" : "image"),
         claim.image.byteSize,
-        8_000_000,
+        limit,
+        claim.image.sha256,
+        range,
       );
-      if (
-        bytes.length !== claim.image.byteSize ||
-        createHash("sha256").update(bytes).digest("hex") !== claim.image.sha256 ||
-        !(await this.authorized(orgId, claim))
-      )
-        throw new Error();
-      return bytes;
-    } catch {
+      if (!(await this.authorized(orgId, claim))) throw new Error();
+      return {
+        bytes,
+        requested,
+        total: claim.image.byteSize,
+        mimeType: claim.image.mimeType,
+        release,
+      };
+    } catch (error) {
+      release();
+      if (error instanceof ServiceUnavailableException) throw error;
       // Every refusal is opaque; tokens, claims, SQL parameters and file paths never enter the HTTP error.
       throw new NotFoundException("Approved image is unavailable");
     }

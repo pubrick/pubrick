@@ -51,3 +51,54 @@ describe("frozen Meta delivery contracts", () => {
     ).toBe(false);
   });
 });
+
+describe("prepared Instagram publication identity", () => {
+  const slide = {
+    mediaId: "00000000-0000-4000-8000-000000000001",
+    sha256: "1".repeat(64),
+    mimeType: "image/jpeg",
+    width: 1080,
+    height: 1350,
+    byteSize: 1234,
+  };
+  const other = { ...slide, mediaId: "00000000-0000-4000-8000-000000000002" };
+  const input = { version: 1, platform: "instagram_native", text: "caption" };
+  const carousel = { format: "carousel", revision: 1, assets: [slide, other] };
+  const reel = {
+    format: "reel",
+    revision: 4,
+    assets: [{ ...slide, mimeType: "video/mp4", width: 720, height: 1280 }],
+  };
+  it("admits rendered carousels in order and one portrait Reel", () => {
+    for (const selection of [carousel, reel]) {
+      const expected = { ...input, instagramPublication: selection };
+      expect(frozenMetaPublicationInputSchema.parse(expected)).toEqual(expected);
+    }
+  });
+  it("refuses ambiguous, unrendered and duplicate assets", () => {
+    for (const selection of [
+      { ...carousel, assets: [slide] },
+      { ...carousel, assets: [slide, slide] },
+      { ...reel, assets: [slide] },
+      { ...carousel, revision: 0 },
+    ])
+      expect(
+        frozenMetaPublicationInputSchema.safeParse({ ...input, instagramPublication: selection })
+          .success,
+      ).toBe(false);
+    expect(
+      frozenMetaPublicationInputSchema.safeParse({
+        ...input,
+        image: slide,
+        instagramPublication: carousel,
+      }).success,
+    ).toBe(false);
+    expect(
+      frozenMetaPublicationInputSchema.safeParse({
+        ...input,
+        platform: "threads",
+        instagramPublication: carousel,
+      }).success,
+    ).toBe(false);
+  });
+});

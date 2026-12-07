@@ -165,8 +165,12 @@ describe.skipIf(!baseUrl)(
         ).rows,
         (await pool.query("SELECT * FROM content_items WHERE org_id=$1 ORDER BY id", [oldOrgId]))
           .rows,
-        (await pool.query("SELECT * FROM adaptations WHERE org_id=$1 ORDER BY id", [oldOrgId]))
-          .rows,
+        (
+          await pool.query(
+            "SELECT to_jsonb(a) || jsonb_build_object('instagram_publication', to_jsonb(a)->'instagram_publication') AS row FROM adaptations a WHERE org_id=$1 ORDER BY id",
+            [oldOrgId],
+          )
+        ).rows,
         (await pool.query("SELECT * FROM publications WHERE org_id=$1 ORDER BY id", [oldOrgId]))
           .rows,
         (

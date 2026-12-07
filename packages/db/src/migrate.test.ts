@@ -406,6 +406,7 @@ const PINNED_COLUMNS: ReadonlyArray<{ table: string; column: string; bogus: stri
  * number two lists happen to have summed to once.
  */
 const NON_ENUM_CHECKS = [
+  "adaptations_instagram_publication_check",
   "instagram_studios_revision_check",
   "instagram_studios_caption_check",
   "instagram_studio_shots_position_check",
@@ -3430,7 +3431,13 @@ describe.skipIf(!url)("runMigrations", () => {
       await after.end();
 
       expect(rows.rows).toEqual(
-        seeded.map((row) => ({ ...row, failure_reason: null, hashtags: [], cta: null })),
+        seeded.map((row) => ({
+          ...row,
+          failure_reason: null,
+          hashtags: [],
+          cta: null,
+          instagram_publication: null,
+        })),
       );
       expect(column.rows[0]).toMatchObject({
         is_nullable: "YES",
