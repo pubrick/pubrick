@@ -10,7 +10,7 @@ import {
 } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { signedInOrganization, signedInSession } from "@/test/auth-client.stub";
+import { authClient, signedInOrganization, signedInSession } from "@/test/auth-client.stub";
 import { navigationState, routerMock } from "@/test/next-navigation.stub";
 import { act, fireEvent, render, screen, waitFor } from "@/test/render";
 import en from "../../../../../messages/en.json";
@@ -1948,6 +1948,238 @@ it("offers channel setup for the selected brand with no channels", async () => {
     "href",
     `/en/brands/${B2}#channels`,
   );
+});
+
+describe("returning from channel setup", () => {
+  async function visitSetup(user: ReturnType<typeof userEvent.setup>) {
+    // The test renderer has no Next router. Follow the real link's click
+    // handler, then model the route change by unmounting and remounting.
+    document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+    await user.click(screen.getByRole("link", { name: en.Brands.addChannelNext }));
+  }
+
+  it.each(["user", "workspace"])("returns manual work only to its original %s", async (change) => {
+    let channels: Channel[] = [];
+    installHandlers([], (path) => {
+      if (path === `/api/channels?brandId=${B1}`) return channels;
+      if (path === "/api/content") return { id: "created" };
+    });
+    const first = render(<NewContentPage />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: "Acme" });
+    await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+    await user.type(screen.getByLabelText(en.ContentNew.titleLabel), "Bakery news");
+    await user.type(screen.getByLabelText(en.ContentNew.body), "Cinnamon buns on Friday.");
+    await visitSetup(user);
+    first.unmount();
+
+    const session = signedInSession();
+    const org = signedInOrganization();
+    const other =
+      change === "user"
+        ? authClient.useSession.mockReturnValue({
+            ...session,
+            data: { user: { id: "other", email: "other@example.com" } },
+          })
+        : authClient.useActiveOrganization.mockReturnValue({
+            ...org,
+            data: { id: "other", name: "Other workspace" },
+          });
+    const otherPage = render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("");
+    expect(screen.getByLabelText(en.ContentNew.brand)).toHaveValue("");
+    otherPage.unmount();
+    other.mockReset();
+
+    channels = acmeChannels;
+    const returned = render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.titleLabel)).toHaveValue("Bakery news");
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("Cinnamon buns on Friday.");
+    expect(screen.getByLabelText(en.ContentNew.brand)).toHaveValue(B1);
+    await user.click(await screen.findByLabelText(/Main channel/));
+    await user.click(screen.getByRole("button", { name: en.ContentNew.submit }));
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith("/en/content/created"));
+    returned.unmount();
+
+    render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("");
+  });
+
+  it("recovers once after OAuth starts a new document in the same tab", async () => {
+    installHandlers([], (path) => (path.startsWith("/api/channels?") ? [] : undefined));
+    const first = render(<NewContentPage />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: "Acme" });
+    await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+    await user.type(screen.getByLabelText(en.ContentNew.body), "Cinnamon buns");
+    expect(sessionStorage.length).toBe(0);
+    await visitSetup(user);
+    first.unmount();
+
+    vi.resetModules();
+    const { default: ReloadedPage } = await import("./page");
+    const freshAuth = await import("@/test/auth-client.stub");
+    freshAuth.signedInSession();
+    freshAuth.signedInOrganization();
+    const afterOAuth = render(<ReloadedPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("Cinnamon buns");
+    expect(sessionStorage.length).toBe(0);
+    afterOAuth.unmount();
+    render(<ReloadedPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("");
+  });
+
+  it.each(["removed brand", "expired", "malformed"])(
+    "discards a draft after %s",
+    async (reason) => {
+      let ownedBrands = brands;
+      const calls: Call[] = [];
+      installHandlers(calls, (path) => {
+        if (path === "/api/brands") return ownedBrands;
+        if (path.startsWith("/api/channels?")) return [];
+      });
+      const first = render(<NewContentPage />);
+      const user = userEvent.setup();
+      await screen.findByRole("option", { name: "Acme" });
+      await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+      await user.type(screen.getByLabelText(en.ContentNew.body), "Old manuscript");
+      await visitSetup(user);
+      first.unmount();
+      if (reason === "removed brand") ownedBrands = brands.filter((brand) => brand.id !== B1);
+      if (reason === "expired")
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 24 * 60 * 60 * 1000);
+      if (reason === "malformed") {
+        const key = sessionStorage.key(0);
+        if (!key) throw new Error("Missing channel setup transfer");
+        sessionStorage.setItem(key, JSON.stringify({ junk: true }));
+      }
+      calls.length = 0;
+      render(<NewContentPage />);
+      expect(screen.queryByDisplayValue("Old manuscript")).toBeNull();
+      await screen.findByRole("option", { name: "Widgets" });
+      expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("");
+      expect(calls.some((call) => call.path.includes("/api/channels?"))).toBe(false);
+      expect(sessionStorage.length).toBe(0);
+    },
+  );
+
+  it("keeps the editor open and reloads channels on return if storage is blocked", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    let channels: Channel[] = [];
+    installHandlers([], (path) => (path.startsWith("/api/channels?") ? channels : undefined));
+    render(<NewContentPage />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: "Acme" });
+    await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+    await user.type(screen.getByLabelText(en.ContentNew.body), "My draft");
+    await visitSetup(user);
+    expect(open).toHaveBeenCalledWith(
+      expect.stringContaining(`/brands/${B1}#channels`),
+      "_blank",
+      "noopener,noreferrer",
+    );
+    channels = acmeChannels;
+    fireEvent.focus(window);
+    expect(await screen.findByLabelText(/Main channel/)).toBeVisible();
+    expect(screen.getByLabelText(en.ContentNew.body)).toHaveValue("My draft");
+  });
+
+  it("keeps an in-flight transcript import alive during channel setup", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    installHandlers([], (path) => (path.startsWith("/api/channels?") ? [] : undefined));
+    const user = userEvent.setup();
+    render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+    await user.click(screen.getByText(en.ContentNew.sourceTitle));
+    const { file, finish } = delayedTranscript();
+    await user.upload(screen.getByLabelText(en.ContentNew.transcriptLabel), file);
+    await visitSetup(user);
+    expect(open).toHaveBeenCalledWith(
+      expect.stringContaining(`/brands/${B1}#channels`),
+      "_blank",
+      "noopener,noreferrer",
+    );
+    await act(async () => finish("Baking transcript"));
+    expect(await screen.findByText("Baking transcript")).toBeVisible();
+  });
+
+  it("restores the AI inputs, disclosures and unaccepted source preview", async () => {
+    const calls: Call[] = [];
+    let channels: Channel[] = [];
+    installHandlers(
+      calls,
+      (path) => {
+        if (path === `/api/channels?brandId=${B1}`) return channels;
+        if (path === "/api/source-extraction")
+          return {
+            kind: "article",
+            title: "Baking notes",
+            material: "Extracted text",
+            truncated: false,
+          };
+        if (path === "/api/runs") return { id: "new-run" };
+      },
+      googleKey,
+    );
+    const first = render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText(en.ContentNew.brand), B1);
+    await user.type(screen.getByLabelText(en.ContentNew.briefLabel), "Bakery guide");
+    await user.selectOptions(
+      screen.getByLabelText(en.ContentNew.contentTypeLabel),
+      "expert_article",
+    );
+    await user.click(screen.getByText(en.ContentNew.seoOptions));
+    await user.type(screen.getByLabelText(en.ContentNew.seoKeywordsLabel), "buns");
+    await user.click(screen.getByLabelText(en.ContentNew.generateInlineImages));
+    await user.click(screen.getByLabelText(en.ContentNew.generateCover));
+    await user.click(screen.getByLabelText(en.ContentNew.useEditorialFeedback));
+    await user.click(screen.getByText(en.ContentNew.sourceTitle));
+    await user.type(screen.getByLabelText(en.ContentNew.materialLabel), "My notes");
+    await user.type(screen.getByLabelText(en.ContentNew.sourceUrlLabel), "https://example.com");
+    await user.click(screen.getByRole("button", { name: en.ContentNew.fetchSource }));
+    await screen.findByText("Extracted text");
+    await visitSetup(user);
+    first.unmount();
+
+    channels = acmeChannels;
+    const returned = render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.briefLabel)).toHaveValue("Bakery guide");
+    expect(await screen.findByText("Extracted text")).toBeVisible();
+    expect(screen.getByLabelText(en.ContentNew.materialLabel)).toHaveValue("My notes");
+    expect(screen.getByLabelText(en.ContentNew.seoKeywordsLabel)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: en.ContentNew.replaceSourceText }));
+    await user.click(await screen.findByLabelText(/Main channel/));
+    await user.click(screen.getByRole("button", { name: en.ContentNew.generate }));
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith("/en/content/runs/new-run"));
+    expect(parsedBody(calls.find((call) => call.path === "/api/runs"))).toEqual({
+      brandId: B1,
+      channelIds: [CH1],
+      contentType: "expert_article",
+      brief: "Bakery guide",
+      material: "Extracted text",
+      sourceUrl: "https://example.com",
+      seoKeywords: ["buns"],
+      generateCover: true,
+      generateInlineImages: true,
+      useEditorialFeedback: true,
+    });
+    returned.unmount();
+    render(<NewContentPage />);
+    await screen.findByRole("option", { name: "Acme" });
+    expect(screen.getByLabelText(en.ContentNew.briefLabel)).toHaveValue("");
+  });
 });
 
 describe("saved source compose route", () => {

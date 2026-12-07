@@ -28,6 +28,7 @@ import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { channelLabel } from "@/lib/platform";
 import type { Run } from "@/lib/runs";
 import {
@@ -36,12 +37,18 @@ import {
   TranscriptImportError,
 } from "@/lib/transcript-import";
 
+import {
+  type ChannelSetupDraft,
+  clearChannelSetupDraft,
+  readChannelSetupDraft,
+  type SourcePreview,
+  saveChannelSetupDraft,
+} from "./channel-setup-draft";
 import { SavedContentReuse } from "./saved-content-reuse";
 
 type Brand = { id: string; name: string };
 type Channel = { id: string; platform: string; name: string };
 type ContentItem = { id: string };
-type SourcePreview = SourceExtractionResponse & { origin: "article" | "video" | "transcript" };
 type AiAvailability = { configured: boolean; googleConfigured: boolean };
 
 const FORM_ID = "new-content-form";
@@ -60,11 +67,82 @@ function NewContentMode() {
   return source !== null ? (
     <SavedContentReuse key={source} sourceId={source} />
   ) : (
-    <OrdinaryNewContent />
+    <ScopedNewContent />
   );
 }
 
-function OrdinaryNewContent() {
+function ScopedNewContent() {
+  const { data: session, isPending: sessionPending } = authClient.useSession();
+  const { data: organization, isPending: orgPending } = authClient.useActiveOrganization();
+  const t = useTranslations("ContentNew");
+  if (sessionPending || orgPending) return <AppShell title={t("title")}>{null}</AppShell>;
+  const owner =
+    session?.user.id && organization?.id
+      ? JSON.stringify([session.user.id, organization.id])
+      : null;
+  return <NewContentForOwner key={owner} owner={owner} />;
+}
+
+function NewContentForOwner({ owner }: { owner: string | null }) {
+  const [candidate] = useState(() => readChannelSetupDraft(owner));
+  const [brands, setBrands] = useState<Brand[] | null>(null);
+  const [brandError, setBrandError] = useState<string | null>(null);
+  const t = useTranslations("ContentNew");
+  const te = useTranslations("Errors");
+  const router = useRouter();
+  const locale = useLocale();
+
+  useEffect(() => {
+    let current = true;
+    api<Brand[]>("/api/brands")
+      .then((result) => {
+        if (!current) return;
+        setBrands(result);
+        if (candidate) clearChannelSetupDraft(owner);
+      })
+      .catch((err: unknown) => {
+        if (!current) return;
+        if (err instanceof ApiError && err.noActiveOrg) router.replace(`/${locale}/onboarding`);
+        else setBrandError(errorMessage(err, t("genericError"), te));
+      });
+    return () => {
+      current = false;
+    };
+  }, [candidate, owner, locale, router, t, te]);
+
+  // Neither paint the stored text nor query channels until the current brand
+  // list confirms access. A revoked or deleted brand cannot donate its draft
+  // to a different brand.
+  if (candidate && !brands)
+    return (
+      <AppShell title={t("title")}>
+        {brandError ? (
+          <p role="alert" className="text-sm text-danger">
+            {brandError}
+          </p>
+        ) : (
+          <div role="status" aria-busy="true" />
+        )}
+      </AppShell>
+    );
+  const restored =
+    candidate && brands?.some((brand) => brand.id === candidate.brandId) ? candidate : null;
+  return (
+    <OrdinaryNewContent owner={owner} restored={restored} brands={brands} brandError={brandError} />
+  );
+}
+
+function OrdinaryNewContent({
+  owner,
+  restored,
+  brands,
+  brandError,
+}: {
+  owner: string | null;
+  restored: ChannelSetupDraft | null;
+  brands: Brand[] | null;
+  brandError: string | null;
+}) {
   const t = useTranslations("ContentNew");
   const tb = useTranslations("Brands");
   // See the queue screen: the api's refusal codes are read from here, which is
@@ -73,22 +151,29 @@ function OrdinaryNewContent() {
   const locale = useLocale();
   const router = useRouter();
 
-  const [brands, setBrands] = useState<Brand[] | null>(null);
-  const [brandId, setBrandId] = useState("");
+  const [brandId, setBrandId] = useState(restored?.brandId ?? "");
   const [channels, setChannels] = useState<Channel[]>([]);
   const [channelIds, setChannelIds] = useState<Set<string>>(new Set());
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [brief, setBrief] = useState("");
-  const [contentType, setContentType] = useState<ContentType>("social_post");
-  const [generateCover, setGenerateCover] = useState(false);
-  const [generateInlineImages, setGenerateInlineImages] = useState(false);
-  const [useEditorialFeedback, setUseEditorialFeedback] = useState(false);
-  const [seoKeywordsText, setSeoKeywordsText] = useState("");
-  const [seoOptionsOpen, setSeoOptionsOpen] = useState(false);
-  const [material, setMaterial] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [sourcePreview, setSourcePreview] = useState<SourcePreview | null>(null);
+  const [title, setTitle] = useState(restored?.title ?? "");
+  const [body, setBody] = useState(restored?.body ?? "");
+  const [brief, setBrief] = useState(restored?.brief ?? "");
+  const [contentType, setContentType] = useState<ContentType>(
+    restored?.contentType ?? "social_post",
+  );
+  const [generateCover, setGenerateCover] = useState(restored?.generateCover ?? false);
+  const [generateInlineImages, setGenerateInlineImages] = useState(
+    restored?.generateInlineImages ?? false,
+  );
+  const [useEditorialFeedback, setUseEditorialFeedback] = useState(
+    restored?.useEditorialFeedback ?? false,
+  );
+  const [seoKeywordsText, setSeoKeywordsText] = useState(restored?.seoKeywordsText ?? "");
+  const [seoOptionsOpen, setSeoOptionsOpen] = useState(restored?.seoOptionsOpen ?? false);
+  const [material, setMaterial] = useState(restored?.material ?? "");
+  const [sourceUrl, setSourceUrl] = useState(restored?.sourceUrl ?? "");
+  const [sourcePreview, setSourcePreview] = useState<SourcePreview | null>(
+    restored?.sourcePreview ?? null,
+  );
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [fetchingSource, setFetchingSource] = useState(false);
   const [readingTranscript, setReadingTranscript] = useState(false);
@@ -109,7 +194,7 @@ function OrdinaryNewContent() {
    * cannot see is in their way. The reader still owns the control: `onOpenChange`
    * writes their own toggles back, so nothing traps it open.
    */
-  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(restored?.sourceOpen ?? false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -167,9 +252,7 @@ function OrdinaryNewContent() {
     [router, locale, t, te],
   );
 
-  useEffect(() => {
-    api<Brand[]>("/api/brands").then(setBrands).catch(handleError);
-  }, [handleError]);
+  const setupInOtherTab = useRef(false);
 
   // Whether this org can generate at all. A failure answers "no": the empty
   // state that teaches ("add a key in Settings") is a better wrong answer than
@@ -182,25 +265,67 @@ function OrdinaryNewContent() {
   }, []);
 
   useEffect(() => {
-    let current = true;
+    let request = 0;
     setChannels([]);
     setChannelIds(new Set());
-    if (!brandId)
-      return () => {
-        current = false;
-      };
-    api<Channel[]>(`/api/channels?brandId=${brandId}`)
-      .then((cs) => {
-        if (!current) return;
-        setChannels(cs);
-      })
-      .catch((error: unknown) => {
-        if (current) handleError(error);
-      });
+    setupInOtherTab.current = false;
+    if (!brandId) return;
+    function loadChannels() {
+      const current = ++request;
+      api<Channel[]>(`/api/channels?brandId=${brandId}`)
+        .then((result) => {
+          if (current !== request) return;
+          if (result.length) setupInOtherTab.current = false;
+          setChannels(result);
+        })
+        .catch((err: unknown) => {
+          if (current === request) handleError(err);
+        });
+    }
+    function refreshOnReturn() {
+      if (!setupInOtherTab.current) return;
+      loadChannels();
+    }
+    loadChannels();
+    window.addEventListener("focus", refreshOnReturn);
     return () => {
-      current = false;
+      request += 1;
+      window.removeEventListener("focus", refreshOnReturn);
     };
   }, [brandId, handleError]);
+
+  function rememberChannelSetupDraft(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      setupInOtherTab.current = true;
+      return;
+    }
+    if (
+      owner &&
+      !fetchingSource &&
+      !readingTranscript &&
+      saveChannelSetupDraft(owner, {
+        brandId,
+        title,
+        body,
+        brief,
+        contentType,
+        generateCover,
+        generateInlineImages,
+        useEditorialFeedback,
+        seoKeywordsText,
+        seoOptionsOpen,
+        material,
+        sourceUrl,
+        sourcePreview,
+        sourceOpen,
+      })
+    )
+      return;
+    // Keep the editor alive when storage is blocked or a source is still being read.
+    event.preventDefault();
+    setupInOtherTab.current = true;
+    window.open(event.currentTarget.href, "_blank", "noopener,noreferrer");
+  }
 
   function toggleChannel(id: string) {
     const added = !channelIds.has(id);
@@ -333,6 +458,7 @@ function OrdinaryNewContent() {
           channelIds: [...channelIds],
         }),
       });
+      clearChannelSetupDraft(owner);
       router.push(`/${locale}/content/${created.id}`);
     } catch (err) {
       handleError(err);
@@ -450,6 +576,7 @@ function OrdinaryNewContent() {
           ...(hasSourceUrl && { sourceUrl }),
         }),
       });
+      clearChannelSetupDraft(owner);
       router.push(`/${locale}/content/runs/${run.id}`);
     } catch (err) {
       handleError(err);
@@ -467,9 +594,9 @@ function OrdinaryNewContent() {
         </Button>
       }
     >
-      {error && (
+      {(error || brandError) && (
         <p role="alert" className="mb-4 text-sm text-danger">
-          {error}
+          {error || brandError}
         </p>
       )}
 
@@ -498,6 +625,7 @@ function OrdinaryNewContent() {
                 <p className="text-fg-tertiary">{t("noChannels")}</p>
                 <Link
                   href={`/${locale}/brands/${brandId}#channels`}
+                  onClick={rememberChannelSetupDraft}
                   className="text-accent hover:underline"
                 >
                   {tb("addChannelNext")}
