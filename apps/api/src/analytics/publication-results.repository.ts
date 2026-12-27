@@ -1,10 +1,18 @@
 import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
-import { type BillingTransaction, schema } from "@pubrick/db";
 import {
+  type BillingTransaction,
+  instagramGrantSql,
+  instagramReceiptSql,
+  schema,
+} from "@pubrick/db";
+import {
+  CONTENT_REUSE_ELIGIBLE_STATUSES,
   type ContentCursor,
   decodeContentCursor,
   encodeContentCursor,
+  type InstagramResultFormat,
+  MAX_SOURCE_TEXT_LENGTH,
   PUBLICATION_RESULTS_EXPORT_LIMIT,
   type PublicationResultRow,
   type PublicationResultsPage,
@@ -13,10 +21,11 @@ import {
   RESULT_COUNTERS,
 } from "@pubrick/shared";
 import { stringify } from "csv-stringify/sync";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
 import { badRequest, notFound } from "../api-error";
 import { db } from "../db";
+import { metaApplications } from "../env";
 
 const cursorSchema = z.strictObject({
   version: z.literal(1),
@@ -128,6 +137,12 @@ function summary(row: Aggregate): PublicationResultsSummary {
   };
 }
 
+// Count normalized UTF-16 code units as the compose form does, without returning source bodies.
+function usableText(body: SQLWrapper) {
+  return sql`${body} ~ '[^[:space:]]' and
+    length(regexp_replace(replace(${body},chr(13)||chr(10),chr(10)), ('[' || chr(65536) || '-' || chr(1114111) || ']'), 'xx', 'g')) <= ${MAX_SOURCE_TEXT_LENGTH}`;
+}
+
 async function postRows(
   tx: BillingTransaction,
   orgId: string,
@@ -139,9 +154,23 @@ async function postRows(
   const p = schema.publications;
   const c = schema.channels;
   const m = schema.publicationMetrics;
+  const eligible = sql.join(
+    CONTENT_REUSE_ELIGIBLE_STATUSES.map((value) => sql`${value}`),
+    sql`,`,
+  );
   return tx
     .select({
       id: p.id,
+      instagramFormat: instagramReceiptSql(),
+      grant: instagramGrantSql(metaApplications.instagram_native?.clientId),
+      sourceId: sql<string | null>`case when ${c.platform}='instagram_native' then coalesce((
+        select source.id from pipeline_runs r
+          join run_source_lineage l on l.org_id=r.org_id and l.brand_id=r.brand_id and l.derived_run_id=r.id
+          join content_items source on source.org_id=l.org_id and source.brand_id=l.brand_id and source.id=l.source_content_id
+        where r.org_id=${orgId} and r.brand_id=${brandId} and r.content_item_id=${schema.contentItems.id}
+          and l.source_redacted_at is null and source.status in (${eligible}) and ${usableText(sql`source.body`)}
+        order by r.created_at desc,r.id limit 1
+      ),case when ${schema.contentItems.status} in (${eligible}) and ${usableText(schema.contentItems.body)} then ${schema.contentItems.id} end) end`,
       contentItemId: schema.contentItems.id,
       title: schema.contentItems.title,
       channelId: c.id,
@@ -196,9 +225,20 @@ async function postRows(
     .limit(limit);
 }
 function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): PublicationResultRow {
+  const insightsAccess =
+    row.platform !== "instagram_native"
+      ? undefined
+      : !row.channelId || !row.instagramFormat
+        ? "unavailable"
+        : row.grant
+          ? "granted"
+          : "reconnect";
   const available = row.metrics?.status === "available";
   return {
     id: row.id,
+    ...(row.instagramFormat ? { instagramFormat: row.instagramFormat } : {}),
+    ...(row.sourceId ? { sourceId: row.sourceId } : {}),
+    ...(insightsAccess ? { insightsAccess } : {}),
     contentItemId: row.contentItemId,
     title: row.title,
     channelId: row.channelId,
@@ -219,7 +259,7 @@ function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): Pub
     },
     canRefresh:
       row.channelId !== null &&
-      row.platform === "vk" &&
+      (row.platform === "vk" || insightsAccess === "granted") &&
       row.externalId !== null &&
       (row.metrics === null || now.getTime() - row.metrics.checkedAt.getTime() >= 15 * 60_000),
   };
@@ -279,11 +319,19 @@ export class PublicationResultsRepository {
         const previous = await tx.execute<Aggregate>(
           sql`select ${aggregateColumns(now)} ${joins(orgId)} where ${cohort(orgId, brandId, previousQuery)}`,
         );
+        const formats = await tx.execute<Aggregate & { format: InstagramResultFormat | null }>(sql`
+          select ${instagramReceiptSql(sql.identifier("p"), sql.identifier("c"))} as format, ${aggregateColumns(now)}
+          ${joins(orgId)} where ${cohort(orgId, brandId, query)} and coalesce(c.platform,p.channel_platform)='instagram_native'
+          group by 1 order by 1`);
+        const instagramFormats = formats.rows.flatMap((row) =>
+          row.format ? [{ format: row.format, summary: summary(row) }] : [],
+        );
         const channelRows = await tx.execute<
-          Aggregate & { id: string | null; name: string; platform: string }
+          Aggregate & { id: string | null; name: string; platform: string; granted: boolean }
         >(sql`
         select c.id, coalesce(c.name, p.channel_name, 'Removed channel') as name,
-          coalesce(c.platform, p.channel_platform, 'unknown') as platform, ${aggregateColumns(now)}
+          coalesce(c.platform, p.channel_platform, 'unknown') as platform,
+          bool_or(${instagramGrantSql(metaApplications.instagram_native?.clientId, sql.identifier("c"))}) as granted, ${aggregateColumns(now)}
         ${joins(orgId)} where ${cohort(orgId, brandId, query)}
         group by c.id, coalesce(c.name, p.channel_name, 'Removed channel'), coalesce(c.platform, p.channel_platform, 'unknown')
         order by name, platform, c.id nulls last`);
@@ -302,12 +350,13 @@ export class PublicationResultsRepository {
             to: previousQuery.to,
             summary: summary(previousSummary),
           },
+          ...(instagramFormats.length ? { instagramFormats } : {}),
           channels: channelRows.rows.map((row) => ({
             id: row.id,
             name: row.name,
             platform: row.platform,
             archived: row.id === null,
-            canCollectMetrics: row.id !== null && row.platform === "vk",
+            canCollectMetrics: row.id !== null && (row.platform === "vk" || row.granted),
             summary: summary(row),
           })),
           rows: page.map((row) => post(row, now)),
@@ -361,6 +410,7 @@ export class PublicationResultsRepository {
               checked_at: value.metrics.checkedAt ?? "",
               stale: value.metrics.stale,
               ...Object.fromEntries(RESULT_COUNTERS.map((key) => [key, value.metrics[key] ?? ""])),
+              instagram_format: value.instagramFormat ?? "",
             };
           }),
           {
@@ -378,6 +428,7 @@ export class PublicationResultsRepository {
               "checked_at",
               "stale",
               ...RESULT_COUNTERS,
+              "instagram_format",
             ],
             bom: true,
             escape_formulas: true,

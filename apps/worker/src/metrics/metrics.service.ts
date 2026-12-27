@@ -1,6 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { schema } from "@pubrick/db";
-import { readVkPostMetrics } from "@pubrick/integrations";
+import {
+  collectInstagramInsights,
+  instagramGrantSql,
+  instagramReceiptSql,
+  schema,
+} from "@pubrick/db";
+import { readInstagramMediaInsights, readVkPostMetrics } from "@pubrick/integrations";
 import {
   decryptJson,
   VK_METRICS_QUEUE,
@@ -10,7 +15,7 @@ import {
 import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { PgBoss } from "pg-boss";
 import { db } from "../db";
-import { env } from "../env";
+import { env, metaApplications } from "../env";
 
 const PAGE_SIZE = 100;
 const MAX_PAGES_PER_SCAN = 5;
@@ -71,7 +76,13 @@ export class MetricsService {
         )
         .where(
           and(
-            eq(schema.channels.platform, "vk"),
+            or(
+              eq(schema.channels.platform, "vk"),
+              and(
+                instagramGrantSql(metaApplications.instagram_native?.clientId),
+                sql`${instagramReceiptSql()} is not null`,
+              ),
+            ),
             eq(schema.channels.metricsAutoRefresh, true),
             eq(schema.publications.status, "published"),
             isNotNull(schema.publications.externalId),
@@ -121,6 +132,7 @@ export class MetricsService {
       .select({
         externalId: schema.publications.externalId,
         credentialsEncrypted: schema.channels.credentialsEncrypted,
+        platform: schema.channels.platform,
       })
       .from(schema.publications)
       .innerJoin(
@@ -153,13 +165,26 @@ export class MetricsService {
           eq(schema.publications.id, job.publicationId),
           eq(schema.publications.orgId, job.orgId),
           eq(schema.publications.status, "published"),
-          eq(schema.channels.platform, "vk"),
+          or(eq(schema.channels.platform, "vk"), eq(schema.channels.platform, "instagram_native")),
           eq(schema.channels.metricsAutoRefresh, true),
         ),
       )
       .limit(1);
     const row = rows[0];
     if (!row?.externalId) return;
+    if (row.platform === "instagram_native") {
+      await collectInstagramInsights(
+        db,
+        { ...job, automatic: true, applicationId: metaApplications.instagram_native?.clientId },
+        ({ encrypted, target, mediaId }) =>
+          readInstagramMediaInsights(
+            decryptJson<Record<string, string>>(encrypted, env.APP_ENCRYPTION_KEY),
+            target,
+            mediaId,
+          ),
+      );
+      return;
+    }
 
     // This is the same conditional upsert as the manual API path. Postgres
     // serializes conflicting inserts/updates, so one process alone calls VK.

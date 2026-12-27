@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
-import { schema, withTenantResourceAdmission } from "@pubrick/db";
+import { instagramGrantSql, schema, withTenantResourceAdmission } from "@pubrick/db";
 import { getPublisher, getStagedPublisher, type VerifyResult } from "@pubrick/integrations";
 import {
   type ChannelCreate,
@@ -21,8 +21,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { badRequest, conflict, notFound } from "../api-error";
 import { db } from "../db";
 import { env, linkedinApplication, metaApplications } from "../env";
+import { holdOrganization } from "../organization-lock";
 import { QueueService } from "../queue/queue.service";
 import { tenantQuotaMode, withQuotaErrors } from "../tenant-quota";
+import { authorizeMetaManager } from "./meta-connections.repository";
 
 // Explicit allowlist: `credentialsEncrypted` is a column on this table, and a
 // bare `select()` anywhere below would ship it. Nothing here is a secret, and
@@ -250,12 +252,32 @@ export class ChannelsRepository {
    */
   async update(orgId: string, id: string, data: ChannelUpdate) {
     return db.transaction(async (tx) => {
+      if (data.metricsAutoRefresh !== undefined) {
+        const [account] = await tx
+          .select({ brandId: schema.channels.brandId })
+          .from(schema.channels)
+          .where(
+            and(
+              eq(schema.channels.id, id),
+              eq(schema.channels.orgId, orgId),
+              eq(schema.channels.platform, "instagram_native"),
+            ),
+          );
+        if (account) {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(${RUN_ADMISSION_LOCK_NAMESPACE}, hashtext(${orgId}))`,
+          );
+          await holdOrganization(tx, orgId);
+          await authorizeMetaManager(tx, orgId, account.brandId);
+        }
+      }
       // No adaptation write follows: NO KEY UPDATE stays compatible with
       // publication FK checks while serializing credential rotations.
       const [channel] = await tx
         .select({
           platform: schema.channels.platform,
           connectionTarget: schema.channels.connectionTarget,
+          insights: instagramGrantSql(metaApplications.instagram_native?.clientId),
         })
         .from(schema.channels)
         .where(and(eq(schema.channels.orgId, orgId), eq(schema.channels.id, id)))
@@ -268,8 +290,8 @@ export class ChannelsRepository {
           channel.platform === "linkedin" ? "linkedin_oauth_required" : "meta_oauth_required",
           "Reconnect this account through authorization; tokens cannot be pasted",
         );
-      if (data.metricsAutoRefresh === true && channel.platform !== "vk")
-        throw new BadRequestException("Automatic metric checks are only available for VK channels");
+      if (data.metricsAutoRefresh === true && channel.platform !== "vk" && !channel.insights)
+        throw new BadRequestException("Automatic metrics require VK or Instagram Insights access");
       if (data.credentials !== undefined) {
         const nextTarget = credentialTarget(channel.platform, data.credentials);
         if (nextTarget !== null && nextTarget !== channel.connectionTarget)

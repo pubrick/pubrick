@@ -56,9 +56,15 @@ export const publicationResultsSummarySchema = z.strictObject({
 });
 export type PublicationResultsSummary = z.infer<typeof publicationResultsSummarySchema>;
 
+export const instagramResultFormatSchema = z.enum(["photo", "carousel", "reel"]);
+export type InstagramResultFormat = z.infer<typeof instagramResultFormatSchema>;
+
 export const publicationResultRowSchema = z.strictObject({
   id: z.uuid(),
   contentItemId: z.uuid().nullable(),
+  instagramFormat: instagramResultFormatSchema.optional(),
+  sourceId: z.uuid().optional(),
+  insightsAccess: z.enum(["granted", "reconnect", "unavailable"]).optional(),
   title: z.string().nullable(),
   channelId: z.uuid().nullable(),
   channelName: z.string(),
@@ -91,6 +97,15 @@ export const publicationResultsPageSchema = z.strictObject({
       summary: publicationResultsSummarySchema,
     }),
   ),
+  instagramFormats: z
+    .array(
+      z.strictObject({
+        format: instagramResultFormatSchema,
+        summary: publicationResultsSummarySchema,
+      }),
+    )
+    .max(3)
+    .optional(),
   rows: z.array(publicationResultRowSchema).max(100),
   nextCursor: z.string().nullable(),
 });

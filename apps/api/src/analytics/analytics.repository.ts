@@ -1,6 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { schema } from "@pubrick/db";
-import { readVkPostMetrics } from "@pubrick/integrations";
+import {
+  collectInstagramInsights,
+  instagramGrantSql,
+  instagramReceiptSql,
+  schema,
+} from "@pubrick/db";
+import { readInstagramMediaInsights, readVkPostMetrics } from "@pubrick/integrations";
 import {
   type AnalyticsDto,
   type BrandFormatSpendDto,
@@ -19,7 +24,7 @@ import { AiCredentialsRepository } from "../ai-credentials/ai-credentials.reposi
 import { conflict, notFound } from "../api-error";
 import { ChannelsRepository } from "../channels/channels.repository";
 import { db } from "../db";
-import { env } from "../env";
+import { env, metaApplications } from "../env";
 import { requestManualPaidReplyAnalysis } from "../paid-replies/manual-analysis";
 import { QueueService } from "../queue/queue.service";
 
@@ -977,6 +982,7 @@ export class AnalyticsRepository {
       .select({
         id: schema.publications.id,
         externalId: schema.publications.externalId,
+        eligibleInstagram: sql<boolean>`(${instagramGrantSql(metaApplications.instagram_native?.clientId)} and ${instagramReceiptSql()} is not null)`,
         contentItemId: schema.contentItems.id,
         title: schema.contentItems.title,
         channelName: schema.channels.name,
@@ -998,6 +1004,7 @@ export class AnalyticsRepository {
         and(
           eq(schema.adaptations.id, schema.publications.adaptationId),
           eq(schema.adaptations.orgId, orgId),
+          eq(schema.adaptations.channelId, schema.publications.channelId),
         ),
       )
       .innerJoin(
@@ -1012,6 +1019,7 @@ export class AnalyticsRepository {
         and(
           eq(schema.channels.id, schema.publications.channelId),
           eq(schema.channels.orgId, orgId),
+          eq(schema.channels.brandId, brandId),
         ),
       )
       .leftJoin(
@@ -1041,7 +1049,7 @@ export class AnalyticsRepository {
       publishedAt: row.publishedAt.toISOString(),
       metrics: metricState(row.metrics),
       canRefresh:
-        row.platform === "vk" &&
+        (row.platform === "vk" || row.eligibleInstagram) &&
         row.externalId !== null &&
         (row.metrics === null || Date.now() - row.metrics.checkedAt.getTime() >= 15 * 60 * 1000),
     }));
@@ -1067,7 +1075,7 @@ export class AnalyticsRepository {
     };
   }
 
-  /** On-demand, one VK read per post per 15 minutes, claimed before the network call. */
+  /** On-demand, one provider read per post per 15 minutes, claimed before the network call. */
   async refresh(
     orgId: string,
     brandId: string,
@@ -1087,6 +1095,7 @@ export class AnalyticsRepository {
         and(
           eq(schema.adaptations.id, schema.publications.adaptationId),
           eq(schema.adaptations.orgId, orgId),
+          eq(schema.adaptations.channelId, schema.publications.channelId),
         ),
       )
       .innerJoin(
@@ -1101,6 +1110,7 @@ export class AnalyticsRepository {
         and(
           eq(schema.channels.id, schema.publications.channelId),
           eq(schema.channels.orgId, orgId),
+          eq(schema.channels.brandId, brandId),
         ),
       )
       .where(
@@ -1114,6 +1124,34 @@ export class AnalyticsRepository {
       .limit(1);
     const row = rows[0];
     if (!row) throw notFound("publication_not_found", "Publication not found");
+    if (row.platform === "instagram_native" && row.channelId) {
+      const channelId = row.channelId;
+      const result = await collectInstagramInsights(
+        db,
+        {
+          orgId,
+          brandId,
+          publicationId,
+          channelId,
+          automatic: false,
+          applicationId: metaApplications.instagram_native?.clientId,
+        },
+        async ({ target, mediaId }) =>
+          readInstagramMediaInsights(
+            await this.channels.getDecryptedCredentials(orgId, channelId),
+            target,
+            mediaId,
+          ),
+      );
+      if (result === "cooldown")
+        throw conflict("metrics_refresh_cooldown", "This post was checked recently");
+      if (result === "unavailable")
+        throw conflict(
+          "metrics_unavailable",
+          "Instagram Insights are unavailable for this publication",
+        );
+      return metricState(result);
+    }
     if (row.platform !== "vk" || !row.channelId || !row.externalId) {
       throw conflict(
         "metrics_unavailable",

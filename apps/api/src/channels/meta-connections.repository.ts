@@ -158,6 +158,29 @@ function sameIntent(before: ConsumedMetaAuthorization, after: ConsumedMetaAuthor
   );
 }
 
+export async function authorizeMetaManager(tx: Tx, orgId: string, brandId: string) {
+  const actor = actorFor(orgId);
+  if (actor.brandId !== undefined && actor.brandId !== brandId)
+    throw forbidden("meta_authority_changed", "The authorized brand changed");
+  if (!(await authorizeRequestActor(tx, orgId)))
+    throw forbidden("meta_authority_changed", "Session or organization access changed");
+  const [brand] = await tx
+    .select({ id: schema.brands.id })
+    .from(schema.brands)
+    .where(and(eq(schema.brands.orgId, orgId), eq(schema.brands.id, brandId)))
+    .for("key share");
+  if (!brand) throw notFound("brand_not_found", "Brand not found");
+  const members = await tx
+    .select({ role: schema.member.role })
+    .from(schema.member)
+    .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, actor.userId)))
+    .orderBy(asc(schema.member.id))
+    .for("share");
+  if (!isOrganizationManager(members.map((member) => member.role).join(",")))
+    throw forbidden("meta_authority_changed", "Organization owner or admin required");
+  return actor;
+}
+
 @Injectable()
 export class MetaConnectionsRepository {
   private async admission(tx: Tx, orgId: string) {
@@ -165,28 +188,6 @@ export class MetaConnectionsRepository {
       sql`select pg_advisory_xact_lock(${RUN_ADMISSION_LOCK_NAMESPACE}, hashtext(${orgId}))`,
     );
     await holdOrganization(tx, orgId);
-  }
-  private async authorize(tx: Tx, orgId: string, brandId: string) {
-    const actor = actorFor(orgId);
-    if (actor.brandId !== undefined && actor.brandId !== brandId)
-      throw forbidden("meta_authority_changed", "The authorized brand changed");
-    if (!(await authorizeRequestActor(tx, orgId)))
-      throw forbidden("meta_authority_changed", "Session or organization access changed");
-    const [brand] = await tx
-      .select({ id: schema.brands.id })
-      .from(schema.brands)
-      .where(and(eq(schema.brands.orgId, orgId), eq(schema.brands.id, brandId)))
-      .for("key share");
-    if (!brand) throw notFound("brand_not_found", "Brand not found");
-    const members = await tx
-      .select({ role: schema.member.role })
-      .from(schema.member)
-      .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, actor.userId)))
-      .orderBy(asc(schema.member.id))
-      .for("share");
-    if (!isOrganizationManager(members.map((member) => member.role).join(",")))
-      throw forbidden("meta_authority_changed", "Organization owner or admin required");
-    return actor;
   }
   private async currentSession(tx: Tx, orgId: string) {
     const actor = actorFor(orgId);
@@ -281,7 +282,7 @@ export class MetaConnectionsRepository {
         "meta_authorization_invalid",
         "This connection request expired, changed or was already used",
       );
-    await this.authorize(tx, orgId, snapshot.brandId);
+    await authorizeMetaManager(tx, orgId, snapshot.brandId);
     const channel =
       snapshot.channelId !== null && snapshot.expectedGeneration !== null
         ? await this.channel(
@@ -315,7 +316,7 @@ export class MetaConnectionsRepository {
     const hash = stateHash(authorization.state);
     await db.transaction(async (tx) => {
       await this.admission(tx, orgId);
-      const actor = await this.authorize(tx, orgId, intent.brandId);
+      const actor = await authorizeMetaManager(tx, orgId, intent.brandId);
       const channel =
         intent.channelId !== undefined && intent.expectedGeneration !== undefined
           ? await this.channel(
@@ -390,7 +391,7 @@ export class MetaConnectionsRepository {
           "meta_authorization_invalid",
           "This authorization request expired, changed or was already used",
         );
-      await this.authorize(tx, orgId, snapshot.brandId);
+      await authorizeMetaManager(tx, orgId, snapshot.brandId);
       if (snapshot.channelId !== null && snapshot.expectedGeneration !== null) {
         const channel = await this.channel(
           tx,
@@ -624,7 +625,7 @@ export class MetaConnectionsRepository {
       throw notFound("channel_not_found", "Meta channel not found");
     await db.transaction(async (tx) => {
       await this.admission(tx, orgId);
-      await this.authorize(tx, orgId, snapshot.brandId);
+      await authorizeMetaManager(tx, orgId, snapshot.brandId);
       const channel = await this.channel(
         tx,
         orgId,

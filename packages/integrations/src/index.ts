@@ -4,6 +4,7 @@ export {
   FACEBOOK_PAGE_MAX_REQUESTS,
   facebookPagePublisher,
 } from "./facebook-page.js";
+export { readInstagramMediaInsights } from "./instagram-insights.js";
 export { instagramNativeStagedPublisher } from "./instagram-native.js";
 export { LINKEDIN_REQUEST_TIMEOUT_MS, linkedinPublisher } from "./linkedin.js";
 export { MASTODON_REQUEST_TIMEOUT_MS, mastodonPublisher } from "./mastodon.js";
