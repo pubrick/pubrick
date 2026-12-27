@@ -8,6 +8,8 @@ The first two milestones cover creation and manual handoff. Follow the [ceramics
 
 The fourth milestone has a [weekly review workflow](client-review.md#review-an-instagram-week). The [browser scenario](../scripts/e2e/instagram-native-journey.spec.ts) uses a separate mobile guest session to approve a Reel and Stories, request a slide edit and revisit the same link after the editor replaces the carousel. This local test uses synthetic accounts and stops before publication.
 
+The fifth milestone adds [Instagram results by format](publication-results.md#instagram-by-format), opt-in collection, a shareable period report and a path from a published post to its source. Local tests use synthetic media receipts and provider responses. A comparison against live Instagram Insights remains open alongside live delivery verification.
+
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |
 | 1. Create an Instagram carousel | Give Pubrick a source and brand rules. Build a cover, a sequence of slides and a caption. Edit slide copy, choose or replace images, reorder slides and export numbered images with the caption in one package. Offer an editable layout that works with uploaded photos. Make AI-generated visuals optional and show their cost when known. | A ceramics studio supplies two facts and its own photos. In a mobile-sized preview, the editor can see the whole sequence, spot an unsupported claim, fix one slide and reopen the saved work. The exported images match the approved order and crop. Changing one slide preserves the others. |
@@ -55,7 +57,7 @@ prerequisites; this implementation does not announce live provider approval.
 | P0 — foundation | Monorepo, CI, organizations, brands, channels, review queue, Docker Compose, basic publishing and documentation | Release maintenance and verification of future releases and schema upgrades |
 | P1 — generation | Five-role generation, source repurposing, reviewed revisions/history, calendar, media/video, roles, Bluesky/Mastodon | Private inbox sources and transcription are extensions of the current bounded source import |
 | P2 — inbound | Feeds, public/private Telegram monitoring, relevance, topic suggestions, hybrid knowledge retrieval, images, reviewed website-to-brand import | X integration and verified social-profile import; richer retrieval evaluation |
-| P3 — feedback and automation | Activity/results, VK metrics, comment analysis, draft Autopilot and digest, prompt revision observations, client review links, read API/MCP, scoped write API/MCP (integrated at `81b346fb`), webhooks, UTM | Controlled prompt experiments, stock media, additional Telegram decisions beyond rejection, measured scheduling signals, additional platform metrics |
+| P3 — feedback and automation | Activity/results, VK and Instagram metrics, comment analysis, draft Autopilot and digest, prompt revision observations, client review links, read API/MCP, scoped write API/MCP (integrated at `81b346fb`), webhooks, UTM | Controlled prompt experiments, stock media, additional Telegram decisions beyond rejection, measured scheduling signals, additional platform metrics |
 | P4 — hosted SaaS | Tenant isolation, usage ledger, public site, verified registration/recovery, durable mail, sandbox subscriptions, plans and resource/dispatch admission | Real payment sandbox verification, operations and support; platform-paid AI is a later extension |
 | P5 — platform breadth | Several platforms have explicit manual publication workflows | Verified native integrations and broader media formats |
 

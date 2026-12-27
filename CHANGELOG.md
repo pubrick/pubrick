@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Compare [Instagram results by format](docs/publication-results.md#instagram-by-format), copy a period report and start a brief from a saved source. Owners and admins can request Insights access and separately enable automatic checks.
+
 - Share [an Instagram week](docs/client-review.md#review-an-instagram-week) with a client. Review rendered carousels, Reels and Story frames on a phone, point to a slide in a comment and approve each post separately. Editors can replace a revised post without losing approvals on the others.
 
 - Publish approved Instagram carousels and Reels to a connected professional account. Review the rendered files, slide order and destination before posting or scheduling. The existing manual exports remain available.

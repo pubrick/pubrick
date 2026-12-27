@@ -35,8 +35,9 @@ Telegram, VK communities, MAX chats or channels, Bluesky accounts, Mastodon inst
 with configured provider applications — through a restyled,
 installable (PWA) web app. [VC.ru, Dzen, Instagram, YouTube, RuTube, TenChat and T—Ж](docs/manual-publications.md)
 use a manual copy and confirmation workflow. External clients can review a single post or [an Instagram week](docs/client-review.md#review-an-instagram-week)
-through one expiring link, while the team
-keeps [editorial notes](docs/editorial-notes.md) on saved versions. Editors can
+through one expiring link. With optional [Instagram Insights](docs/publication-results.md#instagram-by-format),
+compare photos, carousels and Reels, copy a period report and start a new brief from the source.
+The team keeps [editorial notes](docs/editorial-notes.md) on saved versions. Editors can
 request a [metered whole-draft rewrite](docs/editorial-notes.md#whole-draft-ai-revision), compare
 it with the saved text, and explicitly accept or discard it. AI
 generation works too, with
