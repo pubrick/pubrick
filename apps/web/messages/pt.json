@@ -3491,7 +3491,7 @@
       },
       "average": "{metric} por publicação com dados",
       "total": "Total",
-      "coverage": "{count} de {posts} publicações",
+      "coverage": "{count} de {posts, plural, one {# publicação} other {# publicações}}",
       "copy": "Copiar relatório",
       "copied": "Relatório copiado",
       "manualCopy": "Copie o relatório manualmente",

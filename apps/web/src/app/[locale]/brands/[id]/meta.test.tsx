@@ -133,10 +133,11 @@ describe("brand Meta OAuth entry", () => {
     ["connected", "instagram_business_manage_insights", "admin", true],
     ["connected", "instagram_business_basic", "admin", false],
     ["expired", "instagram_business_manage_insights", "admin", false],
+    ["expired", "instagram_business_manage_insights", "admin", false, true],
     ["connected", "instagram_business_manage_insights", "member", false],
   ] as const)(
     "gates automatic Instagram refresh on %s, %s and %s",
-    async (state, scopes, role, enabled) => {
+    async (state, scopes, role, enabled, active: boolean = false) => {
       const id = "250b3665-6484-4c6f-bf08-6f8f9a96e544";
       vi.mocked(authClient.useActiveOrganization).mockReturnValue({
         data: { id: "test-org", members: [{ userId: "test-user", role }] },
@@ -147,7 +148,7 @@ describe("brand Meta OAuth entry", () => {
           id,
           name: "Studio",
           platform: "instagram_native",
-          metricsAutoRefresh: false,
+          metricsAutoRefresh: active,
           connection: {
             state,
             generation: 1,
@@ -164,6 +165,13 @@ describe("brand Meta OAuth entry", () => {
       const toggle = screen.queryByRole("button", { name: en.MetaConnections.autoMetricsEnable });
       if (!enabled) {
         expect(toggle).not.toBeInTheDocument();
+        if (active) {
+          const disable = screen.getByRole("button", {
+            name: en.MetaConnections.autoMetricsDisable,
+          });
+          await userEvent.setup().click(disable);
+          await waitFor(() => expect(disable).not.toBeInTheDocument());
+        }
         return;
       }
       expect(screen.getByText(en.MetaConnections.insightsGranted)).toBeVisible();

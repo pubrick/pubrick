@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { submitSignup } from "./signup";
 
-async function createStudio(page: Page) {
+async function createStudio(page: Page, withObservation = false) {
   const database = process.env.DATABASE_URL;
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: sandbox identity from the owned browser runner.
   const disposable = process.env.PUBRICK_E2E_DISPOSABLE;
@@ -52,6 +52,74 @@ async function createStudio(page: Page) {
       select $1,org_id,id,'instagram_native','Studio Instagram','instagram:123','claystudio','123456',1 from brands where id=$2`,
       [native, brand.id],
     );
+    if (withObservation) {
+      // Local, completed receipts. The account has no token and cannot publish or refresh.
+      const photo = {
+        version: 1,
+        platform: "instagram_native",
+        text: "Studio firing",
+        image: {
+          mediaId: randomUUID(),
+          sha256: "a".repeat(64),
+          mimeType: "image/jpeg",
+          width: 1080,
+          height: 1350,
+          byteSize: 500,
+        },
+      };
+      for (const [mediaId, views, input] of [
+        ["981", 38, photo],
+        [
+          "983",
+          64,
+          {
+            ...photo,
+            image: undefined,
+            instagramPublication: {
+              format: "carousel",
+              revision: 1,
+              assets: [photo.image, { ...photo.image, mediaId: randomUUID() }],
+            },
+          },
+        ],
+        [
+          "985",
+          96,
+          {
+            ...photo,
+            image: undefined,
+            instagramPublication: {
+              format: "reel",
+              revision: 1,
+              assets: [{ ...photo.image, mimeType: "video/mp4", width: 720, height: 1280 }],
+            },
+          },
+        ],
+      ] as const) {
+        await pool.query(
+          `with item as (
+           insert into content_items(org_id,brand_id,title,body,status)
+           select org_id,brand_id,'Glaze test','A copper glaze on porcelain.','published' from channels where id=$1
+           returning id,org_id,brand_id
+         ), adaptation as (
+           insert into adaptations(org_id,channel_id,content_item_id,status)
+           select org_id,$1,id,'published' from item returning id,org_id,content_item_id
+         ), receipt as (
+           insert into publications(org_id,channel_id,adaptation_id,status,external_id)
+           select org_id,$1,id,'published',$3 from adaptation returning id,org_id,adaptation_id
+         ), stage as (
+           insert into meta_publication_stages(org_id,brand_id,content_item_id,channel_id,adaptation_id,
+             platform,target,attempt,credential_generation,input_hash,frozen_input,phase,container_id,
+             final_publication_id,external_id,preparation_deadline)
+           select r.org_id,i.brand_id,i.id,$1,r.adaptation_id,'instagram_native','instagram:123',1,1,
+             repeat('d',64),$2,'published','982',r.id,$3,now()+interval '1 hour' from item i cross join receipt r
+         )
+         insert into publication_metrics(org_id,publication_id,status,views,likes,shares)
+         select org_id,id,'available',$4,0,2 from receipt`,
+          [native, input, mediaId, views],
+        );
+      }
+    }
   } finally {
     await pool.end();
   }
@@ -243,4 +311,40 @@ test("one Instagram week keeps two approvals when an editor replaces the request
   } finally {
     await context.close();
   }
+});
+
+test("an editor compares Instagram results on a phone and reuses a saved source", async ({
+  page,
+}, testInfo) => {
+  const { brandId } = await createStudio(page, true);
+  await page.goto(`/en/brands/${brandId}/analytics`);
+  const formats = page.getByRole("region", { name: "Instagram by format" });
+  await expect(formats.getByText("38", { exact: true })).toHaveCount(2);
+  await expect(formats.getByText("96", { exact: true })).toHaveCount(2);
+  await expect(formats.getByText("1 of 1 post", { exact: true })).toHaveCount(3);
+  await formats.evaluate((element) =>
+    element.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  const screenshot = testInfo.outputPath("instagram-results.png");
+  await formats.screenshot({ path: screenshot });
+  await testInfo.attach("Instagram results on mobile", {
+    path: screenshot,
+    contentType: "image/png",
+  });
+  await formats.getByText("Likes", { exact: true }).click();
+  await expect(formats.getByText("0", { exact: true })).toHaveCount(6);
+  await formats.getByText("Comments", { exact: true }).click();
+  await expect(formats.getByText("—", { exact: true })).toHaveCount(6);
+  await formats.getByRole("button", { name: "Copy report" }).click();
+  await expect(
+    formats.getByText("Report copied").or(formats.getByLabel("Copy this report manually")),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Connect Instagram Insights in Channels" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.getByRole("link", { name: "New brief from source" }).first().click();
+  await expect(page.getByTestId("reuse-source-preview")).toHaveText("A copper glaze on porcelain.");
 });

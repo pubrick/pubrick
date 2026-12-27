@@ -939,8 +939,9 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
             const instagramMetrics =
               canManageAccess &&
               c.platform === "instagram_native" &&
-              c.connection?.state === "connected" &&
-              hasInstagramInsightsScope(c.connection.scopes);
+              (c.metricsAutoRefresh ||
+                (c.connection?.state === "connected" &&
+                  hasInstagramInsightsScope(c.connection.scopes)));
             const metricsLabel = instagramMetrics ? tm : t;
             return (
               <ListRow

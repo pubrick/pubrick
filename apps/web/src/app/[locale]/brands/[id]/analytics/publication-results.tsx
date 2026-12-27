@@ -293,6 +293,16 @@ export function PublicationResults({
           <p className="text-xs text-fg-secondary">
             {t("window", { from: periodDate(current.data.from), to: periodDate(current.data.to) })}
           </p>
+          {!!current.data.instagramFormats?.length && (
+            <InstagramResults
+              formats={current.data.instagramFormats}
+              period={t("window", {
+                from: periodDate(current.data.from),
+                to: periodDate(current.data.to),
+              })}
+              channel={current.data.channels.find((channel) => channel.id === channelId)?.name}
+            />
+          )}
           <div className="overflow-x-auto rounded-control border border-border-soft">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">{t("comparison")}</caption>
@@ -358,16 +368,6 @@ export function PublicationResults({
             <p className="text-sm text-fg-secondary">
               {t("exportLimit", { count: PUBLICATION_RESULTS_EXPORT_LIMIT })}
             </p>
-          )}
-          {!!current.data.instagramFormats?.length && (
-            <InstagramResults
-              formats={current.data.instagramFormats}
-              period={t("window", {
-                from: periodDate(current.data.from),
-                to: periodDate(current.data.to),
-              })}
-              channel={current.data.channels.find((channel) => channel.id === channelId)?.name}
-            />
           )}
           {current.data.channels.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-2">
