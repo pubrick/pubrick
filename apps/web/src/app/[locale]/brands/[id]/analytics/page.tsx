@@ -6,7 +6,7 @@ import type {
   PublicationCommentsDto,
   PublicationResultRow,
 } from "@pubrick/shared";
-import { hasOrganizationRole } from "@pubrick/shared";
+import { hasOrganizationRole, isOrganizationManager } from "@pubrick/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -302,6 +302,7 @@ export default function BrandAnalyticsPage({ params }: { params: Promise<{ id: s
           brandId={id}
           days={days}
           canManage={canManageAnalytics}
+          canReconnect={isOrganizationManager(role)}
           onComments={openComments}
         />
       </div>

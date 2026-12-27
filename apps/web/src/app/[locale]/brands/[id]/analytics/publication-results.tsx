@@ -18,6 +18,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api, apiBlob, errorMessage } from "@/lib/api";
+import { platformName } from "@/lib/platform";
+import { InstagramResults } from "./instagram-results";
 
 type Channel = { id: string; name: string; platform: string };
 type Loaded = { key: string; query: URLSearchParams; data: PublicationResultsPage };
@@ -26,11 +28,13 @@ export function PublicationResults({
   brandId,
   days,
   canManage,
+  canReconnect = false,
   onComments,
 }: {
   brandId: string;
   days: 7 | 30 | 90;
   canManage: boolean;
+  canReconnect?: boolean;
   onComments: (post: PublicationResultRow) => void;
 }) {
   const t = useTranslations("Results");
@@ -206,14 +210,14 @@ export function PublicationResults({
     }
   }
   const number = (value: number | null) => (value === null ? "—" : value.toLocaleString(locale));
+  const observation = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
   const date = (value: string) =>
     new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(value));
-  const periodDate = (value: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "UTC",
-    }).format(new Date(value));
+  const periodDate = (value: string) => observation.format(new Date(value));
 
   return (
     <section aria-labelledby="publication-results-title" className="space-y-4">
@@ -224,12 +228,12 @@ export function PublicationResults({
           </h2>
           <p className="text-sm text-fg-secondary">{t("intro")}</p>
         </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label htmlFor={channelInputId} className="block space-y-1 text-sm">
+        <div className="flex min-w-0 max-w-full flex-wrap items-end gap-3">
+          <label htmlFor={channelInputId} className="block min-w-0 max-w-full space-y-1 text-sm">
             <span>{t("channel")}</span>
             <Select
               id={channelInputId}
-              className="min-h-11"
+              className="min-h-11 min-w-0 max-w-full"
               value={channelId}
               disabled={channels?.key !== channelRequestKey}
               onChange={(event) => {
@@ -240,7 +244,7 @@ export function PublicationResults({
               <option value="">{t("allChannels")}</option>
               {(channels?.brandId === brandId ? channels.rows : []).map((channel) => (
                 <option key={channel.id} value={channel.id}>
-                  {channel.name} · {channel.platform}
+                  {channel.name} · {platformName(channel.platform)}
                 </option>
               ))}
             </Select>
@@ -355,6 +359,16 @@ export function PublicationResults({
               {t("exportLimit", { count: PUBLICATION_RESULTS_EXPORT_LIMIT })}
             </p>
           )}
+          {!!current.data.instagramFormats?.length && (
+            <InstagramResults
+              formats={current.data.instagramFormats}
+              period={t("window", {
+                from: periodDate(current.data.from),
+                to: periodDate(current.data.to),
+              })}
+              channel={current.data.channels.find((channel) => channel.id === channelId)?.name}
+            />
+          )}
           {current.data.channels.length > 0 && (
             <div className="grid gap-3 sm:grid-cols-2">
               {current.data.channels.map((channel) => (
@@ -364,7 +378,7 @@ export function PublicationResults({
                 >
                   <h3 className="font-medium break-words">{channel.name}</h3>
                   <p className="text-sm text-fg-secondary">
-                    {channel.platform}
+                    {platformName(channel.platform)}
                     {channel.archived ? ` · ${t("archived")}` : ""}
                   </p>
                   <p className="mt-2 text-sm">
@@ -373,9 +387,24 @@ export function PublicationResults({
                       measured: channel.summary.measuredCount,
                     })}
                   </p>
-                  <p className="mt-1 text-xs text-fg-secondary">
-                    {channel.canCollectMetrics ? t("metricsAvailable") : t("metricsUnsupported")}
-                  </p>
+                  {channel.platform === "instagram_native" && !channel.archived ? (
+                    channel.canCollectMetrics ? (
+                      <p className="mt-1 text-xs text-fg-secondary">{t("instagram.available")}</p>
+                    ) : canReconnect ? (
+                      <Link
+                        href={`/${locale}/brands/${brandId}#channels`}
+                        className="inline-flex min-h-11 items-center text-sm text-accent underline"
+                      >
+                        {t("instagram.reconnect")}
+                      </Link>
+                    ) : (
+                      <p className="mt-1 text-xs text-fg-secondary">{t("instagram.manager")}</p>
+                    )
+                  ) : (
+                    <p className="mt-1 text-xs text-fg-secondary">
+                      {channel.canCollectMetrics ? t("metricsAvailable") : t("metricsUnsupported")}
+                    </p>
+                  )}
                 </Card>
               ))}
             </div>
@@ -400,7 +429,10 @@ export function PublicationResults({
                     <div className="min-w-0">
                       <p className="font-medium break-words">{post.title || ta("untitled")}</p>
                       <p className="text-sm text-fg-secondary break-words">
-                        {post.channelName} · {post.platform} · {date(post.recordedAt)}
+                        {post.channelName} · {platformName(post.platform)}
+                        {post.instagramFormat &&
+                          ` · ${t(`instagram.post.${post.instagramFormat}`)}`}{" "}
+                        · {date(post.recordedAt)}
                         {post.archived ? ` · ${t("archived")}` : ""}
                       </p>
                     </div>
@@ -411,6 +443,14 @@ export function PublicationResults({
                           href={`/${locale}/content/${post.contentItemId}`}
                         >
                           {ta("openPost")}
+                        </Link>
+                      )}
+                      {!post.archived && post.sourceId && (
+                        <Link
+                          className="inline-flex min-h-11 items-center text-accent underline"
+                          href={`/${locale}/content/new?source=${post.sourceId}`}
+                        >
+                          {t("instagram.brief")}
                         </Link>
                       )}
                       {post.externalUrl?.startsWith("https://") && (
@@ -448,7 +488,15 @@ export function PublicationResults({
                       {post.metrics.stale ? ` · ${ta("stale")}` : ""}
                     </span>
                     {post.metrics.checkedAt && (
-                      <span>{ta("checked", { date: date(post.metrics.checkedAt) })}</span>
+                      <time dateTime={post.metrics.checkedAt}>
+                        {ta("checked", { date: `${periodDate(post.metrics.checkedAt)} UTC` })}
+                      </time>
+                    )}
+                    {!post.archived && post.insightsAccess === "unavailable" && (
+                      <span>{t("instagram.unavailable")}</span>
+                    )}
+                    {!post.archived && post.insightsAccess === "reconnect" && (
+                      <span>{t("instagram.access")}</span>
                     )}
                     {post.assertedAt && <span>{t("humanReceipt")}</span>}
                     {canManage && post.canRefresh && (

@@ -3474,6 +3474,42 @@
     "backToBrands": "Open brands"
   },
   "Results": {
+    "instagram": {
+      "title": "Instagram by format",
+      "formats": {
+        "photo": "Photos",
+        "carousel": "Carousels",
+        "reel": "Reels"
+      },
+      "scope": "Instagram reports lifetime organic counts for posts in this period. Averages include only posts with a value for the selected metric. A dash means no data.",
+      "metric": "Instagram metric",
+      "definitions": {
+        "views": "Views count how many times a post was shown or played. Repeat views can count.",
+        "likes": "Likes count hearts on the post.",
+        "comments": "Comments count comments on the post. A carousel counts as one post.",
+        "shares": "Shares count how many times people shared the post."
+      },
+      "average": "{metric} per measured post",
+      "total": "Total",
+      "coverage": "{count} of {posts} posts",
+      "copy": "Copy report",
+      "copied": "Report copied",
+      "manualCopy": "Copy this report manually",
+      "allAccounts": "All Instagram accounts",
+      "reportNote": "Latest lifetime organic totals. Parentheses show measured posts / published posts for each metric. A dash means no data.",
+      "stale": "Over 24 hours old: {count}",
+      "available": "Check individual posts below for the latest Instagram metrics.",
+      "reconnect": "Connect Instagram Insights in Channels",
+      "manager": "Ask an owner or admin to reconnect Instagram with Insights enabled.",
+      "unavailable": "Instagram metrics cannot be refreshed for this post.",
+      "access": "Instagram Insights access required",
+      "brief": "New brief from source",
+      "post": {
+        "photo": "Photo",
+        "carousel": "Carousel",
+        "reel": "Reel"
+      }
+    },
     "title": "Publication results",
     "intro": "Compare confirmed publication receipts using the latest available counters.",
     "channel": "Channel",
