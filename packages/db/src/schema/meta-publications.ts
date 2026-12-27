@@ -97,11 +97,17 @@ export const metaPublicationStages = pgTable(
         and ${t.frozenInput}->>'platform' = ${t.platform}
         and jsonb_typeof(${t.frozenInput}->'text') = 'string'
         and length(${t.frozenInput}->>'text') <= 4096
-        and (${t.frozenInput} - array['version','platform','text','image']::text[]) = '{}'::jsonb
+        and (${t.frozenInput} - array['version','platform','text','image','instagramPublication']::text[]) = '{}'::jsonb
         and (
-          (${t.platform} = 'threads' and not (${t.frozenInput} ? 'image'))
+          (${t.platform} = 'threads' and not (${t.frozenInput} ?| array['image','instagramPublication']))
+          or (
+            ${t.platform} = 'instagram_native' and not (${t.frozenInput} ? 'image')
+            and ${t.frozenInput} ? 'instagramPublication'
+            and public.pubrick_valid_instagram_publication(${t.frozenInput}->'instagramPublication')
+          )
           or (
             ${t.platform} = 'instagram_native'
+            and not (${t.frozenInput} ? 'instagramPublication')
             and jsonb_typeof(${t.frozenInput}->'image') = 'object'
             and (${t.frozenInput}->'image') ?& array['mediaId','sha256','mimeType','width','height','byteSize']
             and ((${t.frozenInput}->'image') - array['mediaId','sha256','mimeType','width','height','byteSize']::text[]) = '{}'::jsonb

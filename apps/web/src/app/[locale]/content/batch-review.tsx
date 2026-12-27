@@ -9,6 +9,7 @@ import {
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { InstagramPublicationPreview } from "@/components/instagram-publication-preview";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
@@ -212,9 +213,17 @@ export function BatchReview({ open, brandId, itemIds, onClose, onQueued }: Props
                       {destination.connectionTarget}
                     </p>
                   )}
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-fg">
-                    {destination.body}
-                  </p>
+                  {destination.instagramPublication ? (
+                    <InstagramPublicationPreview
+                      publication={destination.instagramPublication}
+                      caption={destination.body}
+                      account={destination.name}
+                    />
+                  ) : (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-fg">
+                      {destination.body}
+                    </p>
+                  )}
                   {destination.hashtags.length > 0 && (
                     <p className="mt-2 break-words text-xs text-fg-secondary">
                       {t("hashtags", { text: destination.hashtags.join(" ") })}

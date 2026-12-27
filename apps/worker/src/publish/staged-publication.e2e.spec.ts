@@ -1,4 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   AcceptedPublicationError,
   PermanentPublishError,
@@ -8,6 +12,7 @@ import {
   UnknownPreparationError,
 } from "@pubrick/integrations";
 import { encryptJson, META_PUBLICATION_QUEUE_OPTIONS } from "@pubrick/shared";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -23,6 +28,8 @@ const actualReceipt = { externalId: "55667", externalUrl: null };
 
 /** Actual scoped DB and pg-boss paths; only the provider HTTP boundary is replaced. */
 describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL", () => {
+  let mediaDirectory: string;
+  let reelBytes: Buffer | undefined;
   let pool: ReturnType<Database["createDb"]>["pool"];
   let stages: StageRepository;
   let service: Service;
@@ -31,6 +38,10 @@ describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL"
   const ready = `${queue}-meta-publication`;
   const organizations: string[] = [];
   const savedApplication = {
+    instagramId: process.env.INSTAGRAM_CLIENT_ID,
+    instagramSecret: process.env.INSTAGRAM_CLIENT_SECRET,
+    mediaDir: process.env.MEDIA_STORAGE_DIR,
+    origin: process.env.WEB_ORIGIN,
     id: process.env.THREADS_CLIENT_ID,
     secret: process.env.THREADS_CLIENT_SECRET,
     facebookId: process.env.FACEBOOK_CLIENT_ID,
@@ -58,6 +69,11 @@ describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL"
       !/^\/pubrick_.*_test$/.test(parsed.pathname)
     )
       throw new Error("A loopback disposable pubrick_*_test database is required");
+    mediaDirectory = await mkdtemp(join(tmpdir(), "pubrick-native-staged-"));
+    process.env.MEDIA_STORAGE_DIR = mediaDirectory;
+    process.env.WEB_ORIGIN = "https://studio.example.com";
+    process.env.INSTAGRAM_CLIENT_ID = "322";
+    process.env.INSTAGRAM_CLIENT_SECRET = "fixture-instagram-app-secret";
     process.env.DATABASE_URL = url;
     process.env.THREADS_CLIENT_ID = "321";
     process.env.THREADS_CLIENT_SECRET = "fixture-app-secret";
@@ -79,9 +95,15 @@ describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL"
     const receipts = new (await import("./publish.repository")).PublishRepository();
     const handler = new (await import("./staged-publication.service")).StagedPublicationService(
       stages,
-      undefined,
-      () => publisher as unknown as StagedPublisher<never>,
-      { threads: { clientId: "321", clientSecret: "fixture-app-secret" } },
+      new (await import("./staged-assets")).StagedAssets(stages),
+      (platform) =>
+        (platform === "instagram_native"
+          ? { ...publisher, platform, credentialTarget: () => "instagram:12345" }
+          : publisher) as unknown as StagedPublisher<never>,
+      {
+        approvedMediaOrigin: "https://studio.example.com",
+        threads: { clientId: "321", clientSecret: "fixture-app-secret" },
+      },
     );
     service = new (await import("./publish.service")).PublishService(
       receipts,
@@ -102,6 +124,16 @@ describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL"
     }
     await boss?.stop({ graceful: false, timeout: 5000 });
     await pool?.end();
+    if (mediaDirectory) await rm(mediaDirectory, { recursive: true, force: true });
+    for (const [key, value] of Object.entries({
+      INSTAGRAM_CLIENT_ID: savedApplication.instagramId,
+      INSTAGRAM_CLIENT_SECRET: savedApplication.instagramSecret,
+      MEDIA_STORAGE_DIR: savedApplication.mediaDir,
+      WEB_ORIGIN: savedApplication.origin,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     if (savedApplication.id === undefined) delete process.env.THREADS_CLIENT_ID;
     else process.env.THREADS_CLIENT_ID = savedApplication.id;
     if (savedApplication.secret === undefined) delete process.env.THREADS_CLIENT_SECRET;
@@ -229,6 +261,149 @@ describe.skipIf(!url)("native Meta same-attempt worker acceptance on PostgreSQL"
     };
     return { job: job.data, execution };
   }
+
+  async function instagramFixture(format: "carousel" | "reel") {
+    const f = await fixture();
+    const reel = format === "reel";
+    if (reel && !reelBytes) {
+      reelBytes = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red:s=720x1280:r=24:d=3",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo",
+        "-shortest",
+        "-c:v",
+        "libx264",
+        "-c:a",
+        "aac",
+        "-movflags",
+        "frag_keyframe+empty_moov",
+        "-f",
+        "mp4",
+        "pipe:1",
+      ]);
+    }
+    const assets = [];
+    for (const color of reel ? ["red"] : ["blue", "red"]) {
+      // The Reel is already rendered by the studio; this boundary checks byte identity.
+      const bytes =
+        reel && reelBytes
+          ? reelBytes
+          : await sharp({ create: { width: 1080, height: 1350, channels: 3, background: color } })
+              .jpeg()
+              .toBuffer();
+      const id = randomUUID(),
+        mimeType = reel ? "video/mp4" : "image/jpeg";
+      await pool.query(
+        "insert into media_assets(id,org_id,brand_id,name,kind,mime_type,width,height,byte_size) values($1,$2,$3,'rendered',$4,$5,$6,$7,$8)",
+        [
+          id,
+          f.orgId,
+          f.brandId,
+          reel ? "video" : "image",
+          mimeType,
+          reel ? null : 1080,
+          reel ? null : 1350,
+          bytes.length,
+        ],
+      );
+      await writeFile(join(mediaDirectory, `${id}.${reel ? "mp4" : "jpg"}`), bytes);
+      assets.push({
+        mediaId: id,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        mimeType,
+        width: reel ? 720 : 1080,
+        height: reel ? 1280 : 1350,
+        byteSize: bytes.length,
+      });
+    }
+    await pool.query(
+      "update channels set platform='instagram_native',connection_target='instagram:12345',connection_application_id='322' where org_id=$1 and id=$2",
+      [f.orgId, f.channelId],
+    );
+    if (reel)
+      await pool.query(
+        "insert into instagram_studios(org_id,brand_id,content_item_id,format,revision,caption) values($1,$2,$3,'reel',1,'')",
+        [f.orgId, f.brandId, f.itemId],
+      );
+    else
+      await pool.query(
+        "insert into instagram_carousels(org_id,brand_id,content_item_id,revision,caption) values($1,$2,$3,1,'')",
+        [f.orgId, f.brandId, f.itemId],
+      );
+    const project = { format, revision: 1, assets };
+    await pool.query(
+      "update adaptations set body='',instagram_publication=$1 where org_id=$2 and id=$3",
+      [JSON.stringify(project), f.orgId, f.adaptationId],
+    );
+    publisher.verify.mockResolvedValue({ ok: true, target: "instagram:12345", account: "studio" });
+    return { f, project };
+  }
+
+  it.each(["carousel", "reel"] as const)(
+    "retains reviewed %s, publishes its parent once, and records the actual receipt",
+    async (format) => {
+      const { f, project } = await instagramFixture(format);
+      const poll = await waiting(f);
+      expect((await saved(f)).stages[0]?.frozen_input).toEqual({
+        version: 1,
+        platform: "instagram_native",
+        text: "",
+        instagramPublication: project,
+      });
+      const prepared = publisher.prepare.mock.calls[0]?.[1];
+      expect(prepared.mediaCapabilities.map((cap: { mediaId: string }) => cap.mediaId)).toEqual(
+        project.assets.map((asset) => asset.mediaId),
+      );
+      await service.handleStaged(poll.job, boss, poll.execution);
+      await service.handleStaged(poll.job, boss, poll.execution);
+      expect(publisher.finalize).toHaveBeenCalledTimes(1);
+      expect((await saved(f)).receipts[0]).toMatchObject({ external_id: actualReceipt.externalId });
+    },
+  );
+
+  it.each(["edit", "file"] as const)(
+    "refuses final Reel publication after a project %s",
+    async (change) => {
+      const { f, project } = await instagramFixture("reel");
+      const poll = await waiting(f);
+      if (change === "edit")
+        await pool.query(
+          "update instagram_studios set revision=2 where org_id=$1 and content_item_id=$2 and format='reel'",
+          [f.orgId, f.itemId],
+        );
+      else {
+        const file = project.assets[0];
+        if (!file) throw new Error("Missing test Reel");
+        await writeFile(
+          join(mediaDirectory, `${file.mediaId}.mp4`),
+          Buffer.alloc(file.byteSize, 99),
+        );
+      }
+      await service.handleStaged(poll.job, boss, poll.execution);
+      expect(publisher.finalize).not.toHaveBeenCalled();
+      expect((await saved(f)).receipts.some((row) => row.external_id)).toBe(false);
+    },
+  );
+
+  it("withdraws authority when carousel file order differs from the frozen delivery", async () => {
+    const { f, project } = await instagramFixture("carousel");
+    const poll = await waiting(f);
+    await pool.query("update adaptations set instagram_publication=$1 where org_id=$2 and id=$3", [
+      JSON.stringify({ ...project, assets: [...project.assets].reverse() }),
+      f.orgId,
+      f.adaptationId,
+    ]);
+    await service.handleStaged(poll.job, boss, poll.execution);
+    expect(publisher.finalize).not.toHaveBeenCalled();
+    expect((await saved(f)).receipts.some((row) => row.external_id)).toBe(false);
+  });
 
   async function releaseJobAfterPostingWindow<T>(execution: Execution, action: () => Promise<T>) {
     const blocker = await pool.connect();

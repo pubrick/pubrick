@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { instagramPublicationSchema } from "../meta-publication.js";
 import { normalizeNewlines } from "../provenance.js";
 import { projectRichBody, richBodySchema } from "../rich-body.js";
 import { TELEGRAM_LONG_POST_LENGTH } from "../telegram-photo-parts.js";
@@ -7,7 +8,7 @@ import { contentAssignmentSummarySchema } from "./content-assignment.js";
 import { CONTENT_ORIGINS } from "./content-origins.js";
 import { contentReuseAttributionSchema } from "./content-reuse-attribution.js";
 
-import { hasNulByte, NO_NUL_BYTE_MESSAGE } from "./text.js";
+import { hasNulByte, MAX_BODY_LENGTH, NO_NUL_BYTE_MESSAGE } from "./text.js";
 
 export { CONTENT_ORIGINS, type ContentOrigin } from "./content-origins.js";
 
@@ -376,7 +377,7 @@ export const refineVerbSchema = z.enum(REFINE_VERBS);
  */
 export const MAX_REFINE_CALLS_PER_HOUR = 120;
 
-export const MAX_BODY_LENGTH = 4096;
+export { MAX_BODY_LENGTH } from "./text.js";
 /** A channel override may be longer than the canonical master on Telegram. */
 export const MAX_CHANNEL_BODY_LENGTH = TELEGRAM_LONG_POST_LENGTH;
 
@@ -844,6 +845,8 @@ export function isDeliveryOutcome(value: unknown): value is DeliveryOutcome {
  * nothing.
  */
 export const adaptationDtoSchema = z.strictObject({
+  instagramPublication: instagramPublicationSchema.nullish(),
+  instagramProjectRevision: z.number().int().positive().nullish(),
   id: z.string().uuid(),
   contentItemId: z.string().uuid(),
   channelId: z.string().uuid(),
@@ -902,6 +905,8 @@ export type AdaptationDto = z.infer<typeof adaptationDtoSchema>;
 
 /** Queue cards omit the frozen reply and inspected receipt; both belong on item detail. */
 export const adaptationListDtoSchema = adaptationDtoSchema.omit({
+  instagramPublication: true,
+  instagramProjectRevision: true,
   partialTelegram: true,
   deliveryReceipt: true,
 });

@@ -967,6 +967,13 @@
       "when": 1796658502934,
       "tag": "0138_instagram_studios",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796662712621,
+      "tag": "0139_instagram_native_formats",
+      "breakpoints": true
     }
   ]
 }

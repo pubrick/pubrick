@@ -15,6 +15,8 @@ Choose **Stories** and assemble frames in the order you want viewers to see them
 
 Use up to ten shots, each between one and fifteen seconds. Video is centre-cropped to portrait. If a clip is shorter than its shot, the last frame holds to the end of the shot. Listen to the finished Reel when combining clips with different audio levels. The [carousel example](examples/instagram-carousel/README.md) includes a reusable public-domain photograph for a still frame.
 
+For a connected professional account, [prepare the saved Reel for approval and direct publication](meta.md#prepare-and-publish-from-the-editor). Stories continue to use numbered exports.
+
 ## Running the exporter
 
 The API renders on the self-hosted server using FFmpeg and ffprobe. The API Docker image includes both tools and fonts. When running the API directly, install FFmpeg with H.264 and AAC encoding support and an appropriate font for your content language. Allow at least three minutes for the export request in any reverse proxy in front of Pubrick. The API limits simultaneous rendering and uses temporary disk space. Saved projects and source media are part of the ordinary database and media backup.

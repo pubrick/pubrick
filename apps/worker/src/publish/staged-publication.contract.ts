@@ -1,8 +1,10 @@
 import type { PublishResult } from "@pubrick/integrations";
 import type {
+  ApprovedInstagramAsset,
   ApprovedJpegCapability,
   ApprovedJpegIdentity,
   FrozenMetaPublicationInput,
+  InstagramPublication,
   MetaPublicationIdentity,
   MetaPublicationJob,
   MetaPublicationPhase,
@@ -33,6 +35,8 @@ export interface StagedDelivery {
   coverMediaId: string | null;
   videoMediaId: string | null;
   hasInlineImages: boolean;
+  instagramPublication?: InstagramPublication | null;
+  instagramPublicationCurrent?: boolean;
   image: {
     mediaId: string;
     mimeType: string;
@@ -74,7 +78,12 @@ export interface StageLease {
 /** Parent-owned approved-asset serving must implement both reads without leaking bearer URLs. */
 export interface StagedAssetProvider {
   snapshot(orgId: string, brandId: string, mediaId: string): Promise<ApprovedJpegIdentity>;
-  capability(orgId: string, stage: StageLease): Promise<ApprovedJpegCapability>;
+  capability(
+    orgId: string,
+    stage: StageLease,
+    asset?: ApprovedInstagramAsset,
+  ): Promise<ApprovedJpegCapability>;
+  verifySelected(orgId: string, brandId: string, asset: ApprovedInstagramAsset): Promise<void>;
 }
 /** Existing publication recorder owns accepted/human-resolution/late-receipt fences. */
 export interface StagedReceiptRecorder {

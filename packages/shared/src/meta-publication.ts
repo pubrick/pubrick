@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_BODY_LENGTH } from "./dto/content.js";
+import { MAX_BODY_LENGTH } from "./dto/text.js";
 
 /** Native destinations that prepare containers before final publication. */
 export const META_STAGED_PLATFORM_IDS = ["threads", "instagram_native"] as const;
@@ -50,13 +50,56 @@ export const approvedJpegIdentitySchema = z.strictObject({
 });
 export type ApprovedJpegIdentity = z.infer<typeof approvedJpegIdentitySchema>;
 
-/** Exact reviewed input, with no capability bearer URL or credential metadata. */
-export const frozenMetaPublicationInputSchema = z.strictObject({
-  version: z.literal(1),
-  platform: z.enum(META_STAGED_PLATFORM_IDS),
-  text: z.string().max(MAX_BODY_LENGTH),
-  image: approvedJpegIdentitySchema.optional(),
+// The studio renderer fixes the portrait dimensions and bounds encoded output.
+export const INSTAGRAM_REEL_MAX_BYTES = 96 * 1024 * 1024;
+export const approvedMp4IdentitySchema = approvedJpegIdentitySchema.extend({
+  mimeType: z.literal("video/mp4"),
+  width: z.literal(720),
+  height: z.literal(1280),
+  byteSize: z.number().int().positive().max(INSTAGRAM_REEL_MAX_BYTES),
 });
+export const approvedInstagramAssetSchema = z.discriminatedUnion("mimeType", [
+  approvedJpegIdentitySchema,
+  approvedMp4IdentitySchema,
+]);
+export type ApprovedInstagramAsset = z.infer<typeof approvedInstagramAssetSchema>;
+export const instagramPublicationSchema = z.discriminatedUnion("format", [
+  z.strictObject({
+    format: z.literal("carousel"),
+    revision: z.number().int().positive().max(2147483647),
+    assets: z
+      .array(
+        approvedJpegIdentitySchema.extend({
+          width: z.literal(1080),
+          height: z.literal(1350),
+          byteSize: z.number().int().positive().max(8_000_000),
+        }),
+      )
+      .min(2)
+      .max(10)
+      .refine((assets) => new Set(assets.map((asset) => asset.mediaId)).size === assets.length),
+  }),
+  z.strictObject({
+    format: z.literal("reel"),
+    revision: z.number().int().positive().max(2147483647),
+    assets: z.tuple([approvedMp4IdentitySchema]),
+  }),
+]);
+export type InstagramPublication = z.infer<typeof instagramPublicationSchema>;
+
+/** Exact reviewed input, with no capability bearer URL or credential metadata. */
+export const frozenMetaPublicationInputSchema = z
+  .strictObject({
+    version: z.literal(1),
+    platform: z.enum(META_STAGED_PLATFORM_IDS),
+    text: z.string().max(MAX_BODY_LENGTH),
+    image: approvedJpegIdentitySchema.optional(),
+    instagramPublication: instagramPublicationSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      !value.instagramPublication || (value.platform === "instagram_native" && !value.image),
+  );
 export type FrozenMetaPublicationInput = z.infer<typeof frozenMetaPublicationInputSchema>;
 export const metaPublicationIdentitySchema = z.strictObject({
   orgId: z.string().min(1).max(200),

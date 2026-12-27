@@ -1007,6 +1007,7 @@
     "cancelScheduleConfirm": "Cancelar o envio agendado para {channel}? O rascunho ficará pendente. Os outros canais mantêm seus horários por enquanto; ao aprovar a publicação inteira depois, você confirmará antes de mudá-los.",
     "cancelScheduleKeep": "Manter agendamento",
     "genericError": "Algo deu errado. Tente novamente.",
+    "instagramCaptionInProject": "Para alterar a legenda, edite o projeto do Instagram e prepare-o novamente para aprovação.",
     "overrideLabel": "Texto próprio para {channel}",
     "readaptAction": "Adaptar com IA",
     "readaptWorking": "Adaptando…",
@@ -1953,10 +1954,11 @@
     "meta_connection_changed": "Esta conexão mudou. Recarregue o canal antes de reconectar ou desconectar.",
     "meta_reconnect_required": "É necessário reconectar",
     "meta_oauth_required": "Conecte pela autorização do provedor. Pubrick nunca pede que você cole um token de acesso social.",
-    "content_meta_invalid": "O Instagram exige um JPEG de até 8 MB, largura de 320–1440 pixels, proporção de 4:5–1,91:1 e legenda de até 2200 caracteres. O Threads aceita 500 caracteres. Threads e páginas do Facebook aceitam apenas texto; remova vídeos e imagens do artigo.",
+    "content_meta_invalid": "Verifique o formato salvo e a legenda. O Instagram aceita um JPEG, um carrossel preparado ou um Reel preparado. Threads e páginas do Facebook aceitam texto.",
     "meta_preparation_changed": "Esta preparação ou envio mudou. Recarregue e verifique o registro de envio do canal desta publicação antes de agir.",
     "meta_preparation_authority_changed": "Sua sessão ou acesso editorial mudou. Entre e recarregue antes de agir.",
-    "meta_preparation_not_found": "Esta preparação não está mais disponível nesta publicação. Recarregue os registros atuais."
+    "meta_preparation_not_found": "Esta preparação não está mais disponível nesta publicação. Recarregue os registros atuais.",
+    "instagram_review_in_editor": "Revise os arquivos do Instagram no editor de conteúdo."
   },
   "CalendarMemorable": {
     "title": "Datas comemorativas",
@@ -2413,6 +2415,19 @@
     "reload": "Substituir minhas alterações pela versão salva",
     "incomplete": "Adicione uma foto ou um clipe a cada cena antes de baixar.",
     "saveFirst": "Salve as alterações para baixar esta versão."
+  },
+  "InstagramNativeHandoff": {
+    "account": "Conta do Instagram",
+    "choose": "Selecione uma conta",
+    "prepare": "Preparar para aprovação",
+    "working": "Preparando…",
+    "hint": "Esta conta usará a legenda salva e a mídia preparada. Você pode revisar tudo antes de publicar.",
+    "prepared": "Pronto para aprovação. Confira a mídia e a legenda abaixo.",
+    "remove": "Usar uma única foto",
+    "confirmRemove": "Voltar a publicar uma única foto com a capa da publicação nesta conta?",
+    "removed": "Publicação com uma foto selecionada. Confira a capa antes de aprovar.",
+    "failed": "Não foi possível atualizar a publicação do Instagram.",
+    "tooShort": "O Reel precisa ter pelo menos 3 segundos para publicação direta."
   },
   "InstagramCarousel": {
     "photoFailed": "Não foi possível carregar a foto do slide {position}. Escolha outra foto ou tente novamente.",
@@ -3609,7 +3624,7 @@
     },
     "capability": {
       "threads": "Somente texto · até 500 caracteres",
-      "instagram_native": "Conta profissional · um JPEG de até 8 MB · legenda de até 2200 caracteres",
+      "instagram_native": "Conta profissional · um JPEG, carrossel ou Reel · legenda de até 2200 caracteres",
       "facebook_page": "Página do Facebook · somente texto"
     },
     "connect": "Conectar conta",
@@ -3689,5 +3704,11 @@
       "published_without_receipt": "O Meta aceitou a publicação sem um comprovante válido.",
       "recording_failed": "As evidências do envio não puderam ser registradas."
     }
+  },
+  "InstagramPublicationPreview": {
+    "carousel": "Carrossel para {account} · {count} slides",
+    "reel": "Reel para {account}",
+    "slide": "Slide {number} de {total}",
+    "changed": "O projeto salvo mudou. Prepare a versão mais recente para aprovação."
   }
 }

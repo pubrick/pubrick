@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ContentImageAlignment } from "@pubrick/shared";
+import type { ContentImageAlignment, InstagramPublication } from "@pubrick/shared";
 import { and, asc, eq } from "drizzle-orm";
 import type { BillingTransaction } from "./billing-entitlement.js";
 import type { createDb } from "./client.js";
@@ -27,6 +27,7 @@ export type EditorialSnapshot = {
   status: string;
   channels: Array<{
     adaptationId: string;
+    instagramPublication?: InstagramPublication | null;
     channelId: string;
     name: string;
     platform: string;
@@ -47,13 +48,16 @@ export function hashEditorialSnapshot(snapshot: EditorialSnapshot): string {
         ...(snapshot.imagesRevision > 0 ? { imagesRevision: snapshot.imagesRevision } : {}),
         // Preserve hashes for existing image/text links issued before video support.
         ...(snapshot.videoMediaId ? { videoMediaId: snapshot.videoMediaId } : {}),
-        channels: snapshot.channels.map(({ adaptationId, channelId, name, platform, body }) => ({
-          adaptationId,
-          channelId,
-          name,
-          platform,
-          body,
-        })),
+        channels: snapshot.channels.map(
+          ({ adaptationId, channelId, name, platform, body, instagramPublication }) => ({
+            ...(instagramPublication ? { instagramPublication } : {}),
+            adaptationId,
+            channelId,
+            name,
+            platform,
+            body,
+          }),
+        ),
       }),
     )
     .digest("hex");
@@ -99,6 +103,7 @@ export async function readEditorialSnapshot(
   const channels = await reader
     .select({
       adaptationId: schema.adaptations.id,
+      instagramPublication: schema.adaptations.instagramPublication,
       channelId: schema.adaptations.channelId,
       name: schema.channels.name,
       platform: schema.channels.platform,

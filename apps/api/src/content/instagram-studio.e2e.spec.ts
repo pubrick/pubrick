@@ -94,6 +94,134 @@ describe.skipIf(!url)("Instagram Studio versioned storyboards", () => {
     await writeFile(path.join(mediaDirectory, `${image.id}.jpg`), bytes);
     return image.id;
   }
+  it("prepares the saved carousel and then a rendered Reel on the chosen adaptation without publishing either", async () => {
+    const { client, orgId, brandId, itemId, uri } = await studio();
+    const [channel] = await db
+      .insert(schema.channels)
+      .values({
+        orgId,
+        brandId,
+        name: "Clay studio",
+        platform: "instagram_native",
+        connectionTarget: "instagram:100001",
+        connectionApplicationId: "12345",
+      })
+      .returning();
+    if (!channel) throw new Error("Missing channel");
+    const [target] = await db
+      .insert(schema.adaptations)
+      .values({ orgId, contentItemId: itemId, channelId: channel.id })
+      .returning();
+    if (!target) throw new Error("Missing adaptation");
+    const route = `/api/content/${itemId}/adaptations/${target.id}/instagram`;
+    const before = {
+      expectedAssetId: null,
+      expectedBody: null,
+      expectedHashtags: [],
+      expectedCta: null,
+    };
+    const slides = [
+      { id: randomUUID(), text: "First", mediaId: null },
+      { id: randomUUID(), text: "Second", mediaId: null },
+    ];
+    await client
+      .put(`/api/content/${itemId}/instagram-carousel`)
+      .send({ expectedRevision: 0, caption: "Two slides", slides })
+      .expect(200);
+    const images = await Promise.all(
+      ["red", "blue"].map((background) =>
+        sharp({ create: { width: 1080, height: 1350, channels: 3, background } })
+          .jpeg()
+          .toBuffer(),
+      ),
+    );
+    function submitCarousel() {
+      const req = client
+        .post(`${route}/carousel`)
+        .set("x-pubrick-studio", "prepare")
+        .field("selection", JSON.stringify({ ...before, expectedRevision: 1 }));
+      for (const [index, slide] of slides.entries()) {
+        const image = images[index];
+        if (!image) throw new Error("Missing JPEG");
+        req.attach("slides", image, `${slide.id}.jpg`);
+      }
+      return req;
+    }
+    const prepared = (await submitCarousel().expect(200)).body;
+    const manifest = prepared.instagramPublication;
+    expect(manifest).toMatchObject({
+      revision: 1,
+      format: "carousel",
+      assets: [{ width: 1080 }, { width: 1080 }],
+    });
+    expect(await readFile(path.join(mediaDirectory, `${manifest.assets[0].mediaId}.jpg`))).toEqual(
+      images[0],
+    );
+    expect(await readFile(path.join(mediaDirectory, `${manifest.assets[1].mediaId}.jpg`))).toEqual(
+      images[1],
+    );
+    await submitCarousel().expect(409);
+    const image = await photo(orgId, brandId);
+    const expected = {
+      ...before,
+      expectedBody: "Two slides",
+      expectedAssetId: manifest.assets[0].mediaId,
+    };
+    const reel = { caption: "At the wheel", shots: [shot(image)] };
+    await client
+      .put(`${uri}/reel`)
+      .send({ ...reel, expectedRevision: 0 })
+      .expect(200);
+    await client
+      .post(`${route}/reel`)
+      .send({ ...expected, expectedRevision: 1 })
+      .expect(400);
+    await client
+      .put(`${uri}/reel`)
+      .send({ ...reel, shots: [{ ...shot(image), durationSeconds: 3 }], expectedRevision: 1 })
+      .expect(200);
+    await client
+      .post(`${route}/reel`)
+      .send({ ...expected, expectedRevision: 1 })
+      .expect(409);
+    const r = (
+      await client
+        .post(`${route}/reel`)
+        .send({ ...expected, expectedRevision: 2 })
+        .expect(200)
+    ).body;
+    expect(r.instagramPublication).toMatchObject({
+      revision: 2,
+      format: "reel",
+      assets: [{ mimeType: "video/mp4", width: 720, height: 1280 }],
+    });
+    const bytes = await readFile(
+      path.join(mediaDirectory, `${r.instagramPublication.assets[0].mediaId}.mp4`),
+    );
+    expect(bytes.toString("ascii", 4, 8)).toBe("ftyp");
+    const [saved] = await db
+      .select()
+      .from(schema.adaptations)
+      .where(eq(schema.adaptations.id, target.id));
+    expect(saved).toMatchObject({
+      body: reel.caption,
+      status: "pending",
+      instagramPublication: r.instagramPublication,
+    });
+    await client.delete(route).send(expected).expect(409);
+    await client
+      .delete(route)
+      .send({
+        ...before,
+        expectedBody: reel.caption,
+        expectedAssetId: r.instagramPublication.assets[0].mediaId,
+      })
+      .expect(200);
+    expect(
+      (await db.select().from(schema.adaptations).where(eq(schema.adaptations.id, target.id)))[0]
+        ?.instagramPublication,
+    ).toBeNull();
+  });
   it("creates independent versions, preserves reordered shots and refuses stale saves and exports", async () => {
     const { client, uri, orgId, brandId, itemId } = await studio();
     const reel = `${uri}/reel`,

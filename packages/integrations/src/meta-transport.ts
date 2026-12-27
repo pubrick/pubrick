@@ -60,7 +60,7 @@ export async function metaRequest(
   path: string,
   accessToken: string,
   phase: Phase,
-  params: URLSearchParams,
+  params: URLSearchParams | Record<string, string | boolean>,
   options?: StagedPublisherOptions,
 ): Promise<unknown> {
   if (!OFFICIAL_ORIGINS.has(origin))
@@ -76,7 +76,15 @@ export async function metaRequest(
   const read = phase === "read";
   // The current native Instagram guide explicitly supports JSON POST bodies.
   const jsonBody = !read && origin === "https://graph.instagram.com";
+  if (!(params instanceof URLSearchParams) && !jsonBody)
+    throw new PermanentPublishError("Structured parameters require an Instagram JSON write");
   if (read) url.search = params.toString();
+  const requestBody =
+    params instanceof URLSearchParams
+      ? jsonBody
+        ? JSON.stringify(Object.fromEntries(params))
+        : params
+      : JSON.stringify(params);
   const deadlineAt = Date.now() + META_REQUEST_TIMEOUT_MS;
   let response: Response;
   try {
@@ -91,7 +99,7 @@ export async function metaRequest(
               "Content-Type": jsonBody ? "application/json" : "application/x-www-form-urlencoded",
             }),
       },
-      body: read ? undefined : jsonBody ? JSON.stringify(Object.fromEntries(params)) : params,
+      body: read ? undefined : requestBody,
       httpsOnly: true,
       allowedHosts: [url.hostname],
       followRedirects: false,

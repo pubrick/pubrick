@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { Injectable } from "@nestjs/common";
-import { blockingMetaStageHistorySql, blockingPublicationHistorySql, schema } from "@pubrick/db";
+import {
+  blockingMetaStageHistorySql,
+  blockingPublicationHistorySql,
+  instagramPublicationRevisionMatches,
+  schema,
+} from "@pubrick/db";
 import { PermanentPublishError, type PublishResult } from "@pubrick/integrations";
 import {
   type FrozenMetaPublicationInput,
@@ -52,28 +58,9 @@ export class StagedPostingWindowExpiredError extends PermanentPublishError {}
 /** Stable delivery digest; capability URLs and tokens cannot enter this serialization. */
 export function metaPublicationInputHash(input: FrozenMetaPublicationInput): string {
   const parsed = frozenMetaPublicationInputSchema.parse(input);
-  const image = parsed.image;
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        version: parsed.version,
-        platform: parsed.platform,
-        text: parsed.text,
-        ...(image
-          ? {
-              image: {
-                mediaId: image.mediaId,
-                sha256: image.sha256,
-                mimeType: image.mimeType,
-                width: image.width,
-                height: image.height,
-                byteSize: image.byteSize,
-              },
-            }
-          : {}),
-      }),
-    )
-    .digest("hex");
+  // The strict schema emits keys in canonical order, including nested assets.
+  // Postgres JSONB can reorder object keys, but never the reviewed slide array.
+  return createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
 }
 
 export async function readStagedDelivery(
@@ -107,6 +94,8 @@ export async function readStagedDelivery(
       credentialGeneration: c.connectionGeneration,
       applicationId: c.connectionApplicationId,
       ciphertext: c.credentialsEncrypted,
+      instagramPublication: a.instagramPublication,
+      instagramPublicationCurrent: instagramPublicationRevisionMatches(),
       coverMediaId: i.coverMediaId,
       videoMediaId: i.videoMediaId,
       hasInlineImages: sql<boolean>`exists(select 1 from content_image_slots slots where slots.org_id = ${orgId} and slots.content_item_id = ${i.id})`,
@@ -199,14 +188,17 @@ export async function holdStagedPreflight(
     live.applicationId !== expected.applicationId ||
     live.ciphertext !== expected.ciphertext ||
     live.scheduledAt?.getTime() !== expected.scheduledAt?.getTime() ||
-    live.coverMediaId !== expected.coverMediaId ||
-    live.videoMediaId !== expected.videoMediaId ||
-    live.hasInlineImages !== expected.hasInlineImages ||
-    live.image?.mediaId !== expected.image?.mediaId ||
-    live.image?.mimeType !== expected.image?.mimeType ||
-    live.image?.width !== expected.image?.width ||
-    live.image?.height !== expected.image?.height ||
-    live.image?.byteSize !== expected.image?.byteSize
+    !isDeepStrictEqual(live.instagramPublication ?? null, expected.instagramPublication ?? null) ||
+    live.instagramPublicationCurrent !== expected.instagramPublicationCurrent ||
+    (!live.instagramPublication &&
+      (live.coverMediaId !== expected.coverMediaId ||
+        live.videoMediaId !== expected.videoMediaId ||
+        live.hasInlineImages !== expected.hasInlineImages ||
+        live.image?.mediaId !== expected.image?.mediaId ||
+        live.image?.mimeType !== expected.image?.mimeType ||
+        live.image?.width !== expected.image?.width ||
+        live.image?.height !== expected.image?.height ||
+        live.image?.byteSize !== expected.image?.byteSize))
   )
     return null;
   if (!(await holdStagedExecution(tx, orgId, expected.adaptationId, execution))) return null;
@@ -249,8 +241,23 @@ export async function holdStagedExecution(
     .where(eligibility);
   return !!fresh;
 }
+function mediaMatches(delivery: StagedDelivery, input: FrozenMetaPublicationInput): boolean {
+  if (!isDeepStrictEqual(delivery.instagramPublication ?? null, input.instagramPublication ?? null))
+    return false;
+  if (input.instagramPublication) return delivery.instagramPublicationCurrent === true;
+  if (delivery.videoMediaId || delivery.hasInlineImages) return false;
+  const image = input.image;
+  if (!image) return delivery.coverMediaId === null;
+  return (
+    delivery.coverMediaId === image.mediaId &&
+    delivery.image?.mimeType === image.mimeType &&
+    delivery.image.width === image.width &&
+    delivery.image.height === image.height &&
+    delivery.image.byteSize === image.byteSize
+  );
+}
+
 function matches(delivery: StagedDelivery, stage: SelectedStage): boolean {
-  const image = stage.frozenInput.image;
   return (
     delivery.status === "publishing" &&
     !!metaApplications[stage.platform] &&
@@ -269,15 +276,7 @@ function matches(delivery: StagedDelivery, stage: SelectedStage): boolean {
     delivery.credentialGeneration === stage.credentialGeneration &&
     !!delivery.ciphertext &&
     delivery.text === stage.frozenInput.text &&
-    !delivery.videoMediaId &&
-    !delivery.hasInlineImages &&
-    (image
-      ? delivery.coverMediaId === image.mediaId &&
-        delivery.image?.mimeType === image.mimeType &&
-        delivery.image?.width === image.width &&
-        delivery.image?.height === image.height &&
-        delivery.image?.byteSize === image.byteSize
-      : delivery.coverMediaId === null) &&
+    mediaMatches(delivery, stage.frozenInput) &&
     metaPublicationInputHash(stage.frozenInput) === stage.inputHash
   );
 }
@@ -372,9 +371,7 @@ export class StagedPublicationRepository {
         live.ciphertext !== expected.ciphertext ||
         !live.target ||
         !live.ciphertext ||
-        live.platform !== frozen.platform ||
-        live.videoMediaId ||
-        live.hasInlineImages
+        live.platform !== frozen.platform
       )
         return null;
       if (live.scheduledAt?.getTime() !== expected.scheduledAt?.getTime()) return null;
@@ -395,18 +392,7 @@ export class StagedPublicationRepository {
         throw new StagedPostingWindowExpiredError(
           "The approved Meta delivery missed its posting window",
         );
-      const image = frozen.image;
-      if (
-        live.text !== frozen.text ||
-        (image
-          ? live.coverMediaId !== image.mediaId ||
-            live.image?.mimeType !== image.mimeType ||
-            live.image?.width !== image.width ||
-            live.image?.height !== image.height ||
-            live.image?.byteSize !== image.byteSize
-          : live.coverMediaId !== null)
-      )
-        return null;
+      if (live.text !== frozen.text || !mediaMatches(live, frozen)) return null;
       const attempt = live.attemptCount + 1;
       await tx
         .update(schema.adaptations)

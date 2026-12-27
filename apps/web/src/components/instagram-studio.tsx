@@ -14,13 +14,19 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, apiBlob, errorMessage } from "@/lib/api";
 import { seedInstagramStudio } from "@/lib/instagram-studio-seed";
+import { InstagramNativeHandoff, type NativeHandoffProps } from "./instagram-native-handoff";
 import {
   downloadStudioZip,
   StudioMediaPicker,
   useStudioNavigationGuard,
 } from "./instagram-studio-controls";
 
-type Props = { contentId: string; brandId: string; title: string | null; body: string };
+type Props = NativeHandoffProps & {
+  contentId: string;
+  brandId: string;
+  title: string | null;
+  body: string;
+};
 type Draft = Pick<Studio, "caption" | "shots">;
 export function InstagramStudio(props: Props) {
   return <StudioCard key={props.contentId + props.brandId} {...props} />;
@@ -146,6 +152,9 @@ function StudioEditor({
   format,
   onDirty,
   onBusy,
+  destinations,
+  onPrepared,
+  onSaved,
 }: Props & {
   format: Format;
   onDirty: (value: boolean) => void;
@@ -158,7 +167,7 @@ function StudioEditor({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Studio | null>(null);
   const [selected, setSelected] = useState(0);
-  const [busy, setBusy] = useState<"save" | "upload" | "export" | null>(null);
+  const [busy, setBusy] = useState<"save" | "upload" | "export" | "prepare" | null>(null);
   const [loading, setLoading] = useState(true);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,6 +248,7 @@ function StudioEditor({
         if (live.current) {
           setSaved(value);
           setDraft({ caption: value.caption, shots: value.shots });
+          await onSaved?.();
         }
       } else {
         activeExport.current = new AbortController();
@@ -453,6 +463,19 @@ function StudioEditor({
       </div>
       {(dirty || incomplete) && (
         <p className="text-xs text-fg-secondary">{t(incomplete ? "incomplete" : "saveFirst")}</p>
+      )}
+      {format === "reel" && (
+        <InstagramNativeHandoff
+          contentId={contentId}
+          format="reel"
+          revision={saved?.revision ?? 0}
+          tooShort={draft.shots.reduce((sum, s) => sum + s.durationSeconds, 0) < 3}
+          destinations={destinations}
+          onPrepared={onPrepared}
+          disabled={dirty || conflict || incomplete || overflow >= 0}
+          busy={blocked}
+          onBusy={(v) => setBusy(v ? "prepare" : null)}
+        />
       )}
     </div>
   );

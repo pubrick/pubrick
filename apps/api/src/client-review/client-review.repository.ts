@@ -122,6 +122,12 @@ export class ClientReviewRepository {
     await db.transaction(async (tx) => {
       await holdOrganization(tx, orgId);
       const snapshot = await lockItemForLink(tx, orgId, itemId);
+      if (snapshot.channels.some((channel) => channel.instagramPublication)) {
+        throw conflict(
+          "instagram_review_in_editor",
+          "Review the prepared Instagram assets in the content editor",
+        );
+      }
       if (!OPEN_ITEM_STATUSES.has(snapshot.status) || snapshot.channels.length === 0) {
         throw conflict(
           "client_review_invalid",

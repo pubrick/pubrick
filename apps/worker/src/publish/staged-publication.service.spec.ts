@@ -516,3 +516,22 @@ describe("same-attempt readiness and final intent", () => {
     expect(f.publisher.finalize).not.toHaveBeenCalled();
   });
 });
+
+it("preserves the original single JPEG checkpoint digest across upgrades", () => {
+  const historical: FrozenMetaPublicationInput = {
+    version: 1,
+    platform: "instagram_native",
+    text: "A review",
+    image: {
+      mediaId: uuid,
+      sha256: "a".repeat(64),
+      mimeType: "image/jpeg",
+      width: 1080,
+      height: 1350,
+      byteSize: 1234,
+    },
+  };
+  expect(metaPublicationInputHash(historical)).toBe(
+    "2f3c6bd99e1ea29266e136f5927e9dba38908bc76520a01d0056703a546ac70a",
+  );
+});

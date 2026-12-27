@@ -1007,6 +1007,7 @@
     "cancelScheduleConfirm": "Cancel the scheduled delivery to {channel}? Its draft stays pending. Other channels keep their schedules for now; approving the whole post later asks before changing them.",
     "cancelScheduleKeep": "Keep scheduled",
     "genericError": "Something went wrong. Please try again.",
+    "instagramCaptionInProject": "Edit the caption in the Instagram project and prepare it again to update this preview.",
     "overrideLabel": "Override for {channel}",
     "readaptAction": "Adapt with AI",
     "readaptWorking": "Adapting…",
@@ -1953,10 +1954,11 @@
     "meta_connection_changed": "This connection changed. Reload the channel before reconnecting or disconnecting.",
     "meta_reconnect_required": "Reconnect required",
     "meta_oauth_required": "Connect through the provider’s authorization screen. Pubrick never asks you to paste a social access token.",
-    "content_meta_invalid": "Instagram needs one JPEG up to 8 MB, width 320–1440 pixels, aspect ratio 4:5–1.91:1 and a caption up to 2200 characters. Threads allows 500 characters. Threads and Facebook Page support text only; remove video and article images.",
+    "content_meta_invalid": "Check the saved format and caption. Instagram accepts one JPEG, a prepared carousel or a prepared Reel. Threads and Facebook Pages accept text.",
     "meta_preparation_changed": "This preparation or delivery changed. Reload and inspect this post’s channel delivery record before taking action.",
     "meta_preparation_authority_changed": "Your session or editorial access changed. Sign in and reload before taking action.",
-    "meta_preparation_not_found": "This preparation is no longer available in this post. Reload the current records."
+    "meta_preparation_not_found": "This preparation is no longer available in this post. Reload the current records.",
+    "instagram_review_in_editor": "Review these Instagram files in the content editor."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -2413,6 +2415,19 @@
     "reload": "Replace my edits with the saved version",
     "incomplete": "Add a photo or clip to every shot before downloading.",
     "saveFirst": "Save your changes to download this version."
+  },
+  "InstagramNativeHandoff": {
+    "account": "Instagram account",
+    "choose": "Choose an account",
+    "prepare": "Prepare for approval",
+    "working": "Preparing…",
+    "hint": "Uses the saved caption and rendered media for this account. You can review them before publishing.",
+    "prepared": "Prepared for approval. Review the saved media and caption below.",
+    "remove": "Use single photo instead",
+    "confirmRemove": "Return this account to single-photo publishing with the post cover?",
+    "removed": "Single-photo publishing selected. Review the cover before approval.",
+    "failed": "Could not update the Instagram publication.",
+    "tooShort": "A Reel must be at least 3 seconds long for direct publishing."
   },
   "InstagramCarousel": {
     "photoFailed": "Could not load the photo on slide {position}. Try another photo or try again.",
@@ -3609,7 +3624,7 @@
     },
     "capability": {
       "threads": "Text only · up to 500 characters",
-      "instagram_native": "Professional account · one JPEG up to 8 MB · caption up to 2200 characters",
+      "instagram_native": "Professional account · single JPEG, carousel or Reel · caption up to 2200 characters",
       "facebook_page": "Facebook Page · text only"
     },
     "connect": "Connect account",
@@ -3689,5 +3704,11 @@
       "published_without_receipt": "Meta accepted publication without a usable receipt.",
       "recording_failed": "Delivery evidence could not be recorded."
     }
+  },
+  "InstagramPublicationPreview": {
+    "carousel": "Carousel for {account} · {count} slides",
+    "reel": "Reel for {account}",
+    "slide": "Slide {number} of {total}",
+    "changed": "The saved project has changed. Prepare it for approval again to use the latest version."
   }
 }

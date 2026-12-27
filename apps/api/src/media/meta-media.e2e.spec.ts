@@ -9,6 +9,7 @@ import {
   type ApprovedJpegIdentity,
   encryptJson,
   type FrozenMetaPublicationInput,
+  type InstagramPublication,
   type MetaApplicationCredentials,
   type MetaConnectionProvider,
   type MetaMediaAccess,
@@ -239,7 +240,7 @@ describe.skipIf(!url)(
     }
 
     type Fixture = Awaited<ReturnType<typeof fixture>>;
-    function endpoint(f: Fixture, claim = f.claim, orgId = f.orgId) {
+    function endpoint(f: Fixture, claim: MetaMediaAccess = f.claim, orgId = f.orgId) {
       return `/api/media/meta/${encodeURIComponent(orgId)}/${sealMetaMediaAccess(claim, key)}`;
     }
     async function available(f: Fixture) {
@@ -265,6 +266,130 @@ describe.skipIf(!url)(
       expect(response.headers["referrer-policy"]).toBe("no-referrer");
     });
 
+    it.each(["carousel", "reel"] as const)(
+      "serves only selected %s bytes until the project changes",
+      async (format) => {
+        const f = await fixture();
+        const scope = {
+          orgId: f.orgId,
+          brandId: f.brandId,
+          contentItemId: f.item.id,
+          caption: f.itemValues.body,
+          revision: 1,
+        };
+        const makeId = () => randomUUID();
+        const asset = {
+          mediaId: makeId(),
+          sha256: createHash("sha256").update(f.bytes).digest("hex"),
+          byteSize: f.bytes.length,
+        };
+        const selection: InstagramPublication =
+          format === "carousel"
+            ? {
+                format,
+                revision: 1,
+                assets: [asset, { ...asset, mediaId: makeId() }].map((a) => ({
+                  ...a,
+                  mimeType: "image/jpeg" as const,
+                  width: 1080 as const,
+                  height: 1350 as const,
+                })),
+              }
+            : {
+                format,
+                revision: 1,
+                assets: [{ ...asset, mimeType: "video/mp4", width: 720, height: 1280 }],
+              };
+        if (format === "carousel") await direct.db.insert(schema.instagramCarousels).values(scope);
+        else await direct.db.insert(schema.instagramStudios).values({ ...scope, format: "reel" });
+        for (const a of selection.assets) {
+          const video = a.mimeType === "video/mp4";
+          await direct.db.insert(schema.mediaAssets).values({
+            id: a.mediaId,
+            orgId: f.orgId,
+            brandId: f.brandId,
+            name: "Rendered",
+            kind: video ? "video" : "image",
+            mimeType: a.mimeType,
+            width: video ? null : a.width,
+            height: video ? null : a.height,
+            byteSize: a.byteSize,
+          });
+          await writeFile(path.join(mediaDir, a.mediaId + (video ? ".mp4" : ".jpg")), f.bytes);
+        }
+        const frozenInput: FrozenMetaPublicationInput = {
+          version: 1,
+          platform: "instagram_native",
+          text: scope.caption,
+          instagramPublication: selection,
+        };
+        const inputHash = createHash("sha256").update(JSON.stringify(frozenInput)).digest("hex");
+        await direct.db
+          .update(schema.adaptations)
+          .set({ body: scope.caption, instagramPublication: selection })
+          .where(eq(schema.adaptations.id, f.adaptation.id));
+        await direct.db
+          .update(schema.metaPublicationStages)
+          .set({ frozenInput, inputHash })
+          .where(eq(schema.metaPublicationStages.id, f.stage.id));
+        const claim: MetaMediaAccess = {
+          ...f.claim,
+          identity: { ...f.claim.identity, inputHash },
+          image: required(selection.assets[0]),
+        };
+        const target = endpoint(f, claim);
+        const served = await request(app.getHttpServer()).get(target).expect(200);
+        expect(served.headers["content-type"]).toBe(claim.image.mimeType);
+        expect(served.body).toEqual(f.bytes);
+        await unavailable(endpoint(f, { ...claim, image: f.claim.image }));
+        if (selection.format === "reel") {
+          const partial = await request(app.getHttpServer())
+            .get(target)
+            .set("Range", "bytes=1-7")
+            .expect(206);
+          expect(partial.headers["content-range"]).toBe(`bytes 1-7/${f.bytes.length}`);
+          expect(partial.body).toEqual(f.bytes.subarray(1, 8));
+          const head = await request(app.getHttpServer())
+            .head(target)
+            .set("Range", "bytes=-3")
+            .expect(206);
+          expect(head.headers["content-length"]).toBe("3");
+          expect(head.headers["content-range"]).toBe(
+            `bytes ${f.bytes.length - 3}-${f.bytes.length - 1}/${f.bytes.length}`,
+          );
+          await request(app.getHttpServer())
+            .get(target)
+            .set("Range", `bytes=${f.bytes.length}-`)
+            .expect(416);
+          await direct.db
+            .update(schema.instagramStudios)
+            .set({ revision: 2 })
+            .where(eq(schema.instagramStudios.contentItemId, f.item.id));
+        } else {
+          await direct.db
+            .update(schema.adaptations)
+            .set({
+              instagramPublication: {
+                ...selection,
+                format: "carousel",
+                assets: [...selection.assets].reverse(),
+              },
+            })
+            .where(eq(schema.adaptations.id, f.adaptation.id));
+          await unavailable(target);
+          await direct.db
+            .update(schema.adaptations)
+            .set({ instagramPublication: selection })
+            .where(eq(schema.adaptations.id, f.adaptation.id));
+          await request(app.getHttpServer()).get(target).expect(200);
+          await direct.db
+            .update(schema.instagramCarousels)
+            .set({ revision: 2 })
+            .where(eq(schema.instagramCarousels.contentItemId, f.item.id));
+        }
+        await unavailable(target);
+      },
+    );
     it.each(["content item", "channel"] as const)(
       "refuses an adaptation whose live %s differs from the retained stage",
       async (parent) => {

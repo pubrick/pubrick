@@ -176,6 +176,7 @@ export class PostingQueueRepository {
       .select({
         id: a.id,
         channelId: a.channelId,
+        instagramPublication: a.instagramPublication,
         body: a.body,
         hashtags: a.hashtags,
         cta: a.cta,

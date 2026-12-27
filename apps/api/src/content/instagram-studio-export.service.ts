@@ -1,5 +1,5 @@
 import { constants, createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Writable } from "node:stream";
@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { HttpException, Injectable, UnprocessableEntityException } from "@nestjs/common";
 import { type InstagramStudioFormat, refusalBody } from "@pubrick/shared";
 import { Zip, ZipPassThrough } from "fflate";
-import { notFound, tooManyRequests } from "../api-error";
+import { badRequest, notFound, tooManyRequests } from "../api-error";
 import {
   IMAGE_MAX_UPLOAD_BYTES,
   mediaPath,
@@ -110,12 +110,50 @@ export class InstagramStudioExportService {
     clientSignal: AbortSignal,
     startDownload: () => Writable,
   ) {
+    return this.withOutput(
+      orgId,
+      id,
+      format,
+      revision,
+      clientSignal,
+      false,
+      (output, names, signal) =>
+        pipeline(archive(output, names, signal), startDownload(), { signal }),
+    );
+  }
+
+  renderReel<T>(
+    orgId: string,
+    id: string,
+    revision: number,
+    clientSignal: AbortSignal,
+    consume: (bytes: Buffer) => Promise<T>,
+  ) {
+    return this.withOutput(orgId, id, "reel", revision, clientSignal, true, async (output) =>
+      consume(await readFile(path.join(output, "reel.mp4"))),
+    );
+  }
+
+  private async withOutput<T>(
+    orgId: string,
+    id: string,
+    format: InstagramStudioFormat,
+    revision: number,
+    clientSignal: AbortSignal,
+    nativeReel: boolean,
+    consume: (output: string, names: string[], signal: AbortSignal) => Promise<T>,
+  ) {
     if (this.active) throw busy();
     this.active = true;
     let root: string | undefined;
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(240000)]);
     try {
       const snapshot = await this.studios.exportSnapshot(orgId, id, format, revision);
+      if (nativeReel && snapshot.shots.reduce((sum, shot) => sum + shot.durationSeconds, 0) < 3)
+        throw badRequest(
+          "content_meta_invalid",
+          "A published Reel must last at least three seconds.",
+        );
       signal.throwIfAborted();
       root = await mkdtemp(path.join(tmpdir(), "pubrick-instagram-studio-"));
       const output = path.join(root, "output");
@@ -179,7 +217,7 @@ export class InstagramStudioExportService {
       await this.studios.requireCurrentActor(orgId);
       await this.studios.exportSnapshot(orgId, id, format, revision);
       signal.throwIfAborted();
-      await pipeline(archive(output, names, signal), startDownload(), { signal });
+      return await consume(output, names, signal);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       if (error instanceof InstagramStudioRenderBusyError) throw busy();

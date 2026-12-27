@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { decryptJson, encryptJson } from "./crypto.js";
-import { approvedJpegIdentitySchema, metaPublicationIdentitySchema } from "./meta-publication.js";
+import { approvedInstagramAssetSchema, metaPublicationIdentitySchema } from "./meta-publication.js";
 
 export const META_MEDIA_ACCESS_TTL_MS = 5 * 60_000;
 export const metaMediaAccessSchema = z
@@ -8,7 +8,7 @@ export const metaMediaAccessSchema = z
     purpose: z.literal("meta_preparation"),
     stageId: z.uuid(),
     identity: metaPublicationIdentitySchema,
-    image: approvedJpegIdentitySchema,
+    image: approvedInstagramAssetSchema,
     issuedAt: z.iso.datetime({ offset: true }),
     expiresAt: z.iso.datetime({ offset: true }),
   })

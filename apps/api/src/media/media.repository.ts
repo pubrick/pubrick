@@ -5,6 +5,7 @@ import { Injectable } from "@nestjs/common";
 import { schema, stageMediaCleanup, withTenantResourceAdmission } from "@pubrick/db";
 import {
   COVER_SUPPORTED_PLATFORMS,
+  INSTAGRAM_REEL_MAX_BYTES,
   metaContentProblem,
   RUN_ADMISSION_LOCK_NAMESPACE,
 } from "@pubrick/shared";
@@ -311,12 +312,13 @@ export class MediaRepository {
 
   async fileForStream(orgId: string, id: string) {
     const asset = await this.requireAsset(orgId, id);
-    if (asset.kind === "video") await this.requireVideoFile(id, asset.byteSize);
+    if (asset.kind === "video")
+      await this.requireVideoFile(id, asset.byteSize, INSTAGRAM_REEL_MAX_BYTES);
     return { path: mediaPath(id, asset.kind), mimeType: asset.mimeType, kind: asset.kind };
   }
 
-  private async requireVideoFile(id: string, byteSize: number) {
-    if (byteSize < 1024 || byteSize > VIDEO_MAX_UPLOAD_BYTES)
+  private async requireVideoFile(id: string, byteSize: number, maxBytes = VIDEO_MAX_UPLOAD_BYTES) {
+    if (byteSize < 1024 || byteSize > maxBytes)
       throw notFound("media_not_found", "Video not found");
     try {
       const info = await stat(mediaPath(id, "video"));
@@ -396,6 +398,21 @@ export class MediaRepository {
           .where(and(eq(schema.mediaAssets.orgId, orgId), eq(schema.mediaAssets.id, id)))
           .for("update");
         if (!locked) throw notFound("media_not_found", "Media not found");
+        const [prepared] = await tx
+          .select({ id: schema.adaptations.id })
+          .from(schema.adaptations)
+          .where(
+            and(
+              eq(schema.adaptations.orgId, orgId),
+              sql`(${schema.adaptations.instagramPublication}->'assets') @> ${JSON.stringify([{ mediaId: id }])}::jsonb`,
+            ),
+          )
+          .limit(1);
+        if (prepared)
+          throw conflict(
+            "media_in_use",
+            "Remove this media from its prepared Instagram destination before deleting it",
+          );
         await stageMediaCleanup(orgId, tx, { assetIds: [id] });
         return tx
           .delete(schema.mediaAssets)
@@ -485,7 +502,10 @@ export class MediaRepository {
         if (asset?.kind !== "image")
           throw notFound("media_not_found", "Image not found in this brand");
         const targets = await tx
-          .select({ platform: schema.channels.platform })
+          .select({
+            platform: schema.channels.platform,
+            prepared: schema.adaptations.instagramPublication,
+          })
           .from(schema.adaptations)
           .innerJoin(schema.channels, eq(schema.channels.id, schema.adaptations.channelId))
           .where(
@@ -507,7 +527,7 @@ export class MediaRepository {
             "Bluesky covers must be 2 MB or smaller; choose a smaller image",
           );
         }
-        if (targets.some((target) => target.platform === "instagram_native")) {
+        if (targets.some((target) => target.platform === "instagram_native" && !target.prepared)) {
           const problem = metaContentProblem("instagram_native", "", { cover: asset });
           if (problem) throw conflict("content_meta_invalid", problem);
         }
@@ -559,13 +579,23 @@ export class MediaRepository {
         if (asset?.kind !== "video")
           throw notFound("media_not_found", "Video not found in this brand");
         const targets = await tx
-          .select({ platform: schema.channels.platform, body: schema.adaptations.body })
+          .select({
+            platform: schema.channels.platform,
+            body: schema.adaptations.body,
+            prepared: schema.adaptations.instagramPublication,
+          })
           .from(schema.adaptations)
           .innerJoin(schema.channels, eq(schema.channels.id, schema.adaptations.channelId))
           .where(
             and(eq(schema.adaptations.orgId, orgId), eq(schema.adaptations.contentItemId, itemId)),
           );
-        if (targets.some((target) => !["telegram", "vk"].includes(target.platform))) {
+        if (
+          targets.some(
+            (target) =>
+              !["telegram", "vk"].includes(target.platform) &&
+              !(target.platform === "instagram_native" && target.prepared),
+          )
+        ) {
           throw conflict(
             "content_media_unsupported",
             "Videos currently publish only to Telegram and VK; remove other channels from this post",

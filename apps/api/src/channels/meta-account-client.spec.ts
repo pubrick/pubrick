@@ -8,6 +8,11 @@ vi.mock("@pubrick/integrations", async (original) => ({
   metaRequest: vi.fn(),
 }));
 const request = vi.mocked(metaRequest);
+function requestParameters(index: number) {
+  const params = request.mock.calls[index]?.[4];
+  expect(params).toBeInstanceOf(URLSearchParams);
+  return Object.fromEntries(params as URLSearchParams);
+}
 const application = { clientId: "123456", clientSecret: "synthetic-application-secret" };
 const short = { accessToken: "synthetic-short-token", scopes: "" };
 const longToken = "synthetic-long-token";
@@ -103,12 +108,12 @@ describe("Threads connection identity and actual grants", () => {
       `TH|${application.clientId}|${application.clientSecret}`,
       "read",
     ]);
-    expect(Object.fromEntries(request.mock.calls[0]?.[4] ?? [])).toEqual({
+    expect(requestParameters(0)).toEqual({
       grant_type: "th_exchange_token",
       client_secret: application.clientSecret,
       access_token: short.accessToken,
     });
-    expect(Object.fromEntries(request.mock.calls[1]?.[4] ?? [])).toEqual({
+    expect(requestParameters(1)).toEqual({
       input_token: longToken,
     });
   });
@@ -162,10 +167,10 @@ describe("Instagram native professional connection", () => {
       "v26.0/me",
       "v26.0/3333/content_publishing_limit",
     ]);
-    expect(Object.fromEntries(request.mock.calls[1]?.[4] ?? [])).toEqual({
+    expect(requestParameters(1)).toEqual({
       fields: "id,user_id,username,account_type",
     });
-    expect(Object.fromEntries(request.mock.calls[2]?.[4] ?? [])).toEqual({
+    expect(requestParameters(2)).toEqual({
       fields: "quota_usage,config",
     });
   });
@@ -241,7 +246,7 @@ describe("Facebook Page discovery for explicit user selection", () => {
       ],
     });
     expect(request.mock.calls[1]?.[2]).toBe(`${application.clientId}|${application.clientSecret}`);
-    expect(Object.fromEntries(request.mock.calls[3]?.[4] ?? [])).toEqual({
+    expect(requestParameters(3)).toEqual({
       fields: "id,name,access_token,tasks",
       limit: "50",
     });
@@ -280,7 +285,7 @@ describe("Facebook Page discovery for explicit user selection", () => {
     const result = await new MetaAccountClient("facebook_page", application).connect(short);
     expect(result).toHaveProperty("pages.length", 2);
     expect(request.mock.calls[4]?.[1]).toBe("v26.0/me/accounts");
-    expect(Object.fromEntries(request.mock.calls[4]?.[4] ?? [])).toEqual({
+    expect(requestParameters(4)).toEqual({
       fields: "id,name,access_token,tasks",
       limit: "50",
       after: "cursor",

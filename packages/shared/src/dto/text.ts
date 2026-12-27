@@ -29,3 +29,6 @@ export function hasNulByte(text: string): boolean {
  * `invalid_request` and the web renders `Errors.invalid_request`.
  */
 export const NO_NUL_BYTE_MESSAGE = "must not contain a NUL byte (U+0000)";
+
+/** Maximum length of a canonical post body. */
+export const MAX_BODY_LENGTH = 4096;

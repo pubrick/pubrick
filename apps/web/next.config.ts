@@ -22,7 +22,18 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
+    // The dynamic Next handlers stream large renders beyond the standard rewrite timeout.
+    // Keep ordinary API paths ahead of the locale page catch-all.
+    const streamingRoutes = [
+      "content/[^/]+/adaptations/[^/]+/instagram/(?:carousel|reel)",
+      "content/[^/]+/instagram-studio/(?:reel|stories)/export",
+    ].join("|");
+    return [
+      {
+        source: `/api/:path((?!(?:${streamingRoutes})/?$).*)`,
+        destination: `${apiInternalUrl}/api/:path`,
+      },
+    ];
   },
 };
 

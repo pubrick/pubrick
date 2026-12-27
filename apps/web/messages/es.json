@@ -1007,6 +1007,7 @@
     "cancelScheduleConfirm": "¿Cancelar el envío programado a {channel}? Su borrador quedará pendiente. Los demás canales conservan sus horarios por ahora; si vuelves a aprobar toda la publicación, se te pedirá confirmación antes de cambiarlos.",
     "cancelScheduleKeep": "Mantener programación",
     "genericError": "Algo salió mal. Inténtalo de nuevo.",
+    "instagramCaptionInProject": "Para cambiar el texto, edita el proyecto de Instagram y vuelve a prepararlo para su aprobación.",
     "overrideLabel": "Texto propio para {channel}",
     "readaptAction": "Adaptar con IA",
     "readaptWorking": "Adaptando…",
@@ -1953,10 +1954,11 @@
     "meta_connection_changed": "Esta conexión cambió. Recarga el canal antes de reconectarlo o desconectarlo.",
     "meta_reconnect_required": "Es necesario reconectar",
     "meta_oauth_required": "Conecta desde la autorización del proveedor. Pubrick nunca te pide pegar un token de acceso social.",
-    "content_meta_invalid": "Instagram requiere un JPEG de hasta 8 MB, ancho de 320–1440 píxeles, proporción de 4:5–1,91:1 y un texto de hasta 2200 caracteres. Threads admite 500 caracteres. Threads y las páginas de Facebook solo admiten texto; elimina vídeos e imágenes del artículo.",
+    "content_meta_invalid": "Comprueba el formato guardado y el texto. Instagram admite un JPEG, un carrusel preparado o un Reel preparado. Threads y las páginas de Facebook admiten texto.",
     "meta_preparation_changed": "Esta preparación o envío cambió. Recarga y revisa el registro de envío del canal de esta publicación antes de actuar.",
     "meta_preparation_authority_changed": "Cambió tu sesión o acceso editorial. Inicia sesión y recarga antes de actuar.",
-    "meta_preparation_not_found": "Esta preparación ya no está disponible en esta publicación. Recarga los registros actuales."
+    "meta_preparation_not_found": "Esta preparación ya no está disponible en esta publicación. Recarga los registros actuales.",
+    "instagram_review_in_editor": "Revisa estos archivos de Instagram en el editor de contenido."
   },
   "CalendarMemorable": {
     "title": "Fechas señaladas",
@@ -2413,6 +2415,19 @@
     "reload": "Reemplazar mis cambios por la versión guardada",
     "incomplete": "Añade una foto o un clip a cada plano antes de descargar.",
     "saveFirst": "Guarda los cambios para descargar esta versión."
+  },
+  "InstagramNativeHandoff": {
+    "account": "Cuenta de Instagram",
+    "choose": "Elige una cuenta",
+    "prepare": "Preparar para aprobación",
+    "working": "Preparando…",
+    "hint": "Esta cuenta usará el texto guardado y los archivos preparados. Podrás revisarlos antes de publicar.",
+    "prepared": "Listo para aprobación. Revisa los archivos y el texto a continuación.",
+    "remove": "Usar una sola foto",
+    "confirmRemove": "¿Volver a publicar una sola foto con la portada de la publicación en esta cuenta?",
+    "removed": "Se ha seleccionado una sola foto. Revisa la portada antes de aprobar.",
+    "failed": "No se pudo actualizar la publicación de Instagram.",
+    "tooShort": "Un Reel debe durar al menos 3 segundos para publicarlo directamente."
   },
   "InstagramCarousel": {
     "photoFailed": "No se pudo cargar la foto de la diapositiva {position}. Elige otra foto o inténtalo de nuevo.",
@@ -3609,7 +3624,7 @@
     },
     "capability": {
       "threads": "Solo texto · hasta 500 caracteres",
-      "instagram_native": "Cuenta profesional · un JPEG de hasta 8 MB · texto de hasta 2200 caracteres",
+      "instagram_native": "Cuenta profesional · un JPEG, carrusel o Reel · pie de foto de hasta 2200 caracteres",
       "facebook_page": "Página de Facebook · solo texto"
     },
     "connect": "Conectar cuenta",
@@ -3689,5 +3704,11 @@
       "published_without_receipt": "Meta aceptó la publicación sin un comprobante válido.",
       "recording_failed": "No se pudieron registrar las pruebas del envío."
     }
+  },
+  "InstagramPublicationPreview": {
+    "carousel": "Carrusel para {account} · {count} diapositivas",
+    "reel": "Reel para {account}",
+    "slide": "Diapositiva {number} de {total}",
+    "changed": "El proyecto guardado ha cambiado. Vuelve a prepararlo para aprobar la última versión."
   }
 }

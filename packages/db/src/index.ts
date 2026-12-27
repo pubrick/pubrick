@@ -16,6 +16,7 @@ export * from "./editorial-snapshot.js";
 export * from "./hosted-admission.js";
 export * from "./hosted-admission-policy.js";
 export { withImageCallLock } from "./image-call-lock.js";
+export * from "./instagram-publication-revision.js";
 export * from "./media-cleanup.js";
 export * from "./media-storage-usage.js";
 export * from "./meta-delivery-history.js";

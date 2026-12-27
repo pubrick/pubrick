@@ -122,7 +122,8 @@ export class StagedPublicationService {
     }
     let containerId: string | undefined;
     try {
-      if (delivery.videoMediaId || delivery.hasInlineImages)
+      const project = delivery.instagramPublication;
+      if (!project && (delivery.videoMediaId || delivery.hasInlineImages))
         throw new PermanentPublishError(
           "This native Meta format does not support video or inline images",
         );
@@ -141,7 +142,15 @@ export class StagedPublicationService {
         platform: publisher.platform,
         text: delivery.text,
       };
-      if (delivery.coverMediaId) {
+      if (project) {
+        if (
+          publisher.platform !== "instagram_native" ||
+          !delivery.instagramPublicationCurrent ||
+          !this.assets
+        )
+          throw new PermanentPublishError("The selected Instagram project must be reviewed again");
+        input.instagramPublication = project;
+      } else if (delivery.coverMediaId) {
         if (publisher.platform !== "instagram_native")
           throw new PermanentPublishError(
             "Threads supports reviewed text only; remove the attachment",
@@ -152,12 +161,13 @@ export class StagedPublicationService {
           await this.assets.snapshot(orgId, delivery.brandId, delivery.coverMediaId),
         );
       }
-      if (publisher.platform === "instagram_native" && !input.image)
+      if (publisher.platform === "instagram_native" && !input.image && !project)
         throw new PermanentPublishError("Instagram requires one approved JPEG image");
       const problem = metaContentProblem(publisher.platform, input.text, {
         cover: input.image,
-        video: !!delivery.videoMediaId,
-        inlineImages: delivery.hasInlineImages,
+        video: !project && !!delivery.videoMediaId,
+        inlineImages: !project && delivery.hasInlineImages,
+        instagramPublication: project ?? undefined,
       });
       if (problem) throw new PermanentPublishError(problem);
       // Read-only proof can safely precede admission. Admission rechecks its exact encrypted bag.
@@ -166,6 +176,12 @@ export class StagedPublicationService {
       if (!stage) return;
       const imageCapability =
         input.image && this.assets ? await this.assets.capability(orgId, stage) : undefined;
+      const mediaCapabilities = [];
+      if (project && this.assets) {
+        // Read at most one bounded file at a time (a Reel can be 96 MiB).
+        for (const asset of project.assets)
+          mediaCapabilities.push(await this.assets.capability(orgId, stage, asset));
+      }
       if (!(await this.repo.authorized(orgId, stage, "preparation_intent"))) {
         await this.stop(
           orgId,
@@ -184,8 +200,17 @@ export class StagedPublicationService {
           input: stage.input,
           deadlineAt: stage.deadline.toISOString(),
           ...(imageCapability ? { imageCapability } : {}),
+          ...(project ? { mediaCapabilities } : {}),
         },
-        this.options,
+        project
+          ? {
+              ...this.options,
+              beforePrepareRequest: async () => {
+                if (!stage || !(await this.repo.authorized(orgId, stage, "preparation_intent")))
+                  throw new PermanentPublishError("Meta preparation authority expired");
+              },
+            }
+          : this.options,
       );
       containerId = prepared.containerId;
       if (!(await this.repo.prepared(orgId, stage, containerId, publisher.pollPolicy, boss)))
@@ -309,6 +334,12 @@ export class StagedPublicationService {
         return;
       }
       await this.verify(publisher, credentials, stage.identity.target);
+      if (stage.input.instagramPublication) {
+        if (!this.assets)
+          throw new PermanentPublishError("Instagram media verification is unavailable");
+        for (const asset of stage.input.instagramPublication.assets)
+          await this.assets.verifySelected(orgId, stage.identity.brandId, asset);
+      }
       const claim = await this.repo.finalIntent(orgId, stage);
       if (!claim) {
         await this.stop(

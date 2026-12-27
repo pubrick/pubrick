@@ -1,4 +1,4 @@
-import { schema } from "@pubrick/db";
+import { instagramPublicationRevisionMatches, schema } from "@pubrick/db";
 import { metaContentProblem } from "@pubrick/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { conflict } from "../api-error";
@@ -13,11 +13,16 @@ export async function requireNativeMetaDelivery(
   tx: Tx,
   itemId: string,
   channelIds: string[],
-): Promise<void> {
-  if (!channelIds.length) return;
+  reviewedSnapshot: boolean,
+): Promise<Set<string>> {
+  const preparedChannels = new Set<string>();
+  if (!channelIds.length) return preparedChannels;
   const rows = await tx
     .select({
       platform: schema.channels.platform,
+      channelId: schema.channels.id,
+      instagramPublication: schema.adaptations.instagramPublication,
+      currentRevision: instagramPublicationRevisionMatches(),
       itemBrandId: schema.contentItems.brandId,
       channelBrandId: schema.channels.brandId,
       text: sql<string>`coalesce(${schema.adaptations.body}, ${schema.contentItems.body})`,
@@ -55,6 +60,7 @@ export async function requireNativeMetaDelivery(
       and(
         eq(schema.adaptations.orgId, orgId),
         eq(schema.adaptations.contentItemId, itemId),
+        inArray(schema.adaptations.status, ["pending", "failed", "scheduled", "manual_ready"]),
         inArray(schema.adaptations.channelId, channelIds),
         inArray(schema.channels.platform, ["threads", "instagram_native", "facebook_page"]),
       ),
@@ -75,7 +81,45 @@ export async function requireNativeMetaDelivery(
         "meta_reconnect_required",
         "Reconnect the native Meta destination before approval",
       );
+    if (row.instagramPublication) {
+      if (!reviewedSnapshot || !row.currentRevision)
+        throw conflict(
+          "content_meta_invalid",
+          "Review the current prepared Instagram media before approval",
+        );
+      const assets = row.instagramPublication.assets;
+      const stored = await tx
+        .select()
+        .from(schema.mediaAssets)
+        .where(
+          and(
+            eq(schema.mediaAssets.orgId, orgId),
+            eq(schema.mediaAssets.brandId, row.itemBrandId),
+            inArray(
+              schema.mediaAssets.id,
+              assets.map((asset) => asset.mediaId),
+            ),
+          ),
+        )
+        .orderBy(schema.mediaAssets.id)
+        .for("key share");
+      if (
+        assets.some((asset) => {
+          const saved = stored.find((file) => file.id === asset.mediaId);
+          return (
+            !saved ||
+            saved.mimeType !== asset.mimeType ||
+            saved.byteSize !== asset.byteSize ||
+            (asset.mimeType === "image/jpeg" &&
+              (saved.width !== asset.width || saved.height !== asset.height))
+          );
+        })
+      )
+        throw conflict("content_meta_invalid", "A prepared Instagram file has changed");
+      preparedChannels.add(row.channelId);
+    }
     const problem = metaContentProblem(row.platform, row.text, {
+      instagramPublication: row.instagramPublication,
       cover: row.coverId
         ? {
             mimeType: row.mimeType ?? "",
@@ -89,4 +133,5 @@ export async function requireNativeMetaDelivery(
     });
     if (problem) throw conflict("content_meta_invalid", problem);
   }
+  return preparedChannels;
 }

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import type { InstagramPublication } from "@pubrick/shared";
+
 type Snapshot = {
   title: string | null;
   body: string;
@@ -12,6 +14,7 @@ type Snapshot = {
   adaptations: readonly {
     id: string;
     channelId: string;
+    instagramPublication?: InstagramPublication | null;
     body: string | null;
     hashtags: string[];
     cta: string | null;
@@ -40,6 +43,7 @@ export function postingReviewFingerprint(snapshot: Snapshot): string {
             id: row.id,
             channelId: row.channelId,
             body: row.body,
+            ...(row.instagramPublication ? { instagramPublication: row.instagramPublication } : {}),
             hashtags: row.hashtags,
             cta: row.cta,
             status: row.status,

@@ -12,6 +12,8 @@ export interface StagedPublisherOptions {
   fetchImpl?: typeof fetch;
   /** Trusted server HTTPS media origin; never supplied from a channel or content field. */
   approvedMediaOrigin?: string;
+  /** Fresh stage, destination and job authority before every nonpublic container write. */
+  beforePrepareRequest?: () => Promise<void>;
   /** Server-owned Threads application; ordinary user tokens cannot inspect tokens. */
   threads?: { clientId: string; clientSecret: string };
 }
@@ -21,6 +23,7 @@ export interface StagedPreparation {
   deadlineAt: string;
   /** Only present for a supported image; bound to the identity and approved bytes. */
   imageCapability?: ApprovedJpegCapability;
+  mediaCapabilities?: ApprovedJpegCapability[];
 }
 export interface PreparedContainer {
   containerId: string;
