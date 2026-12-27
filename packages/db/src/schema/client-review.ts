@@ -1,6 +1,16 @@
-import { CLIENT_REVIEW_VERDICTS } from "@pubrick/shared";
+import { CLIENT_REVIEW_VERDICTS, type StoryReview } from "@pubrick/shared";
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  date,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { organization, user } from "./auth.js";
 import { contentItems } from "./content-items.js";
 
@@ -17,6 +27,10 @@ export const clientReviewLinks = pgTable(
       .references(() => contentItems.id, { onDelete: "cascade" }),
     /** SHA-256 of 32 cryptographically random bytes; the capability is never stored. */
     tokenHash: text("token_hash").notNull(),
+    /** Optional week membership. A refresh rotates the item capability under the same week. */
+    seriesHash: text("series_hash"),
+    reviewDay: date("review_day"),
+    storyReview: jsonb("story_review").$type<StoryReview>(),
     /** SHA-256 of the exact master, cover, channel, and adaptation preview. */
     snapshotHash: text("snapshot_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -29,6 +43,13 @@ export const clientReviewLinks = pgTable(
   },
   (t) => [
     uniqueIndex("client_review_links_token_hash_idx").on(t.tokenHash),
+    index("client_review_links_series_idx")
+      .on(t.seriesHash)
+      .where(sql`${t.seriesHash} IS NOT NULL`),
+    check(
+      "client_review_links_series_pair_check",
+      sql`(${t.seriesHash} IS NULL AND ${t.reviewDay} IS NULL AND ${t.storyReview} IS NULL) OR (${t.seriesHash} IS NOT NULL AND length(${t.seriesHash}) = 64 AND ${t.reviewDay} IS NOT NULL)`,
+    ),
     index("client_review_links_org_item_created_idx").on(
       t.orgId,
       t.contentItemId,

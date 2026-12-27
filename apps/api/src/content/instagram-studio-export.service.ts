@@ -20,7 +20,8 @@ import {
   InstagramStudioTextOverflowError,
 } from "./instagram-studio-render";
 
-type Source = Awaited<ReturnType<InstagramStudioRepository["exportSnapshot"]>>["shots"][number];
+type Snapshot = Awaited<ReturnType<InstagramStudioRepository["exportSnapshot"]>>;
+type Source = Snapshot["shots"][number];
 const busy = () =>
   tooManyRequests(
     "instagram_studio_export_busy",
@@ -134,6 +135,33 @@ export class InstagramStudioExportService {
     );
   }
 
+  renderStories(
+    orgId: string,
+    id: string,
+    revision: number,
+    clientSignal: AbortSignal,
+    consumeFrame: (kind: Source["kind"], bytes: Buffer) => Promise<void>,
+  ) {
+    return this.withOutput(
+      orgId,
+      id,
+      "stories",
+      revision,
+      clientSignal,
+      false,
+      async (output, names, signal, snapshot) => {
+        // Consume one frame at a time. Never include the private shot list.
+        for (const [index, shot] of snapshot.shots.entries()) {
+          const name = names[index];
+          if (!name) throw failed();
+          await consumeFrame(shot.kind, await readFile(path.join(output, name), { signal }));
+          signal.throwIfAborted();
+        }
+        return { brandId: snapshot.brandId, caption: snapshot.caption };
+      },
+    );
+  }
+
   private async withOutput<T>(
     orgId: string,
     id: string,
@@ -141,7 +169,12 @@ export class InstagramStudioExportService {
     revision: number,
     clientSignal: AbortSignal,
     nativeReel: boolean,
-    consume: (output: string, names: string[], signal: AbortSignal) => Promise<T>,
+    consume: (
+      output: string,
+      names: string[],
+      signal: AbortSignal,
+      snapshot: Snapshot,
+    ) => Promise<T>,
   ) {
     if (this.active) throw busy();
     this.active = true;
@@ -217,7 +250,7 @@ export class InstagramStudioExportService {
       await this.studios.requireCurrentActor(orgId);
       await this.studios.exportSnapshot(orgId, id, format, revision);
       signal.throwIfAborted();
-      return await consume(output, names, signal);
+      return await consume(output, names, signal, snapshot);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       if (error instanceof InstagramStudioRenderBusyError) throw busy();

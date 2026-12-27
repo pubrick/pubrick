@@ -8,6 +8,7 @@ import {
   contentAssignmentFilterSchema,
   contentDisplayTitle,
   hasOrganizationRole,
+  isOrganizationManager,
   isPublishablePlatform,
   type PublishFailureReason,
   runDetailDtoSchema,
@@ -15,7 +16,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { OriginBadge } from "@/components/origin-badge";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -50,6 +51,7 @@ import {
   sourceHost,
 } from "@/lib/runs";
 import { BatchReview } from "./batch-review";
+import { InstagramWeek, type WeekItem } from "./instagram-week";
 
 /** The filter tabs, in lifecycle order — a picker, not a priority list. */
 const STATUSES: readonly ContentStatus[] = CONTENT_STATUSES;
@@ -102,6 +104,7 @@ type Channel = {
 };
 
 type Adaptation = {
+  instagramFormat?: "carousel" | "reel" | null;
   id: string;
   channelId: string;
   status: AdaptationStatus;
@@ -128,6 +131,9 @@ type Adaptation = {
 };
 
 type ContentItem = {
+  hasSavedStories?: boolean;
+  reviewStories?: boolean;
+  reviewDay?: string | null;
   id: string;
   brandId?: string;
   title: string | null;
@@ -226,14 +232,13 @@ export default function ContentQueuePage() {
   const tb = useTranslations("BatchReview");
   const { data: session } = authClient.useSession();
   const { data: organization } = authClient.useActiveOrganization();
-  const canBatchReview = Boolean(
-    session?.user.id &&
-      organization?.members?.some(
-        (member) =>
-          (member.userId === session.user.id || member.user?.id === session.user.id) &&
-          hasOrganizationRole(member.role, ["owner", "admin", "member", "editor"]),
-      ),
-  );
+  const member = session?.user.id
+    ? organization?.members?.find(
+        (entry) => entry.userId === session.user.id || entry.user?.id === session.user.id,
+      )
+    : undefined;
+  const canBatchReview = hasOrganizationRole(member?.role, ["owner", "admin", "member", "editor"]);
+  const canManageWeek = isOrganizationManager(member?.role);
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [reviewSelection, setReviewSelection] = useState<{
@@ -575,9 +580,44 @@ export default function ContentQueuePage() {
   }
 
   const items = loadedQueue([firstPage?.rows ?? [], ...laterPages.map((p) => p.rows)]);
+  const destinations = new Map(channels.map((channel) => [channel.id, channel]));
+  const weekItems: WeekItem[] = items.flatMap((item) => {
+    const deliveries = item.adaptations.flatMap((adaptation) => {
+      const channel = destinations.get(adaptation.channelId);
+      if (!channel || !["instagram", "instagram_native"].includes(channel.platform)) return [];
+      return [
+        {
+          id: adaptation.id,
+          name: channel.name,
+          manual: channel.platform === "instagram",
+          format:
+            channel.platform === "instagram" && item.reviewStories
+              ? ("stories" as const)
+              : adaptation.instagramFormat,
+          scheduledAt: adaptation.status === "scheduled" ? adaptation.scheduledAt : null,
+        },
+      ];
+    });
+    return deliveries.length
+      ? [
+          {
+            id: item.id,
+            title: contentDisplayTitle(item.title, item.titlePreview) ?? t("untitled"),
+            reviewDay: item.reviewDay,
+            hasSavedStories: item.hasSavedStories,
+            deliveries,
+          },
+        ]
+      : [];
+  });
+  const instagramIds = new Set(weekItems.map((item) => item.id));
+  const allPublishable = (item: ContentItem) =>
+    item.adaptations.every((adaptation) =>
+      isPublishablePlatform(destinations.get(adaptation.channelId)?.platform ?? ""),
+    );
   const batchItems = batchIds.flatMap((id) => {
     const item = items.find((row) => row.id === id);
-    return item?.brandId ? [{ id, brandId: item.brandId }] : [];
+    return item?.brandId ? [item] : [];
   });
   const batchBrandId = batchItems[0]?.brandId ?? null;
   useEffect(() => {
@@ -877,13 +917,9 @@ export default function ContentQueuePage() {
             ["draft", "rejected"].includes(item.status) &&
             item.adaptations.length > 0 &&
             item.adaptations.every(
-              (adaptation) =>
-                adaptation.status === "pending" &&
-                adaptation.attemptCount === 0 &&
-                isPublishablePlatform(
-                  channels.find((channel) => channel.id === adaptation.channelId)?.platform ?? "",
-                ),
-            ) && (
+              (adaptation) => adaptation.status === "pending" && adaptation.attemptCount === 0,
+            ) &&
+            (allPublishable(item) || (canManageWeek && instagramIds.has(item.id))) && (
               <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg-secondary">
                 <input
                   type="checkbox"
@@ -1232,19 +1268,21 @@ export default function ContentQueuePage() {
             >
               {tb("clear")}
             </Button>
-            <Button
-              variant="secondary"
-              className="min-h-11"
-              onClick={() => {
-                setReviewSelection({
-                  brandId: batchBrandId,
-                  itemIds: batchItems.map((item) => item.id),
-                });
-                setBatchOpen(true);
-              }}
-            >
-              {tb("review")}
-            </Button>
+            {batchItems.every(allPublishable) && (
+              <Button
+                variant="secondary"
+                className="min-h-11"
+                onClick={() => {
+                  setReviewSelection({
+                    brandId: batchBrandId,
+                    itemIds: batchItems.map((item) => item.id),
+                  });
+                  setBatchOpen(true);
+                }}
+              >
+                {tb("review")}
+              </Button>
+            )}
           </div>
           <p className="mt-2 text-sm font-semibold text-fg">
             {batchBrandName
@@ -1253,6 +1291,29 @@ export default function ContentQueuePage() {
           </p>
           <p className="mt-2 text-xs text-fg-secondary">{tb("loadedOnly")}</p>
         </Card>
+      )}
+      {weekItems.length > 0 && (
+        <Suspense fallback={null}>
+          <InstagramWeek
+            key={organization?.id}
+            items={weekItems}
+            selectedIds={canManageWeek ? batchIds : []}
+            onCreated={(planned) => {
+              // The queue poll intentionally skips settled pages loaded via Load more.
+              laterPagesRef.current = laterPagesRef.current.map((page) => ({
+                ...page,
+                rows: page.rows.map((row) => {
+                  const post = planned.find((item) => item.itemId === row.id);
+                  return post
+                    ? { ...row, reviewDay: post.day, reviewStories: !!post.stories }
+                    : row;
+                }),
+              }));
+              setLaterPages(laterPagesRef.current);
+              void refreshContent();
+            }}
+          />
+        </Suspense>
       )}
       {canBatchReview && reviewSelection && (
         <BatchReview

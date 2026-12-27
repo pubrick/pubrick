@@ -974,6 +974,13 @@
       "when": 1796662712621,
       "tag": "0139_instagram_native_formats",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1798399059502,
+      "tag": "0140_instagram_review_weeks",
+      "breakpoints": true
     }
   ]
 }

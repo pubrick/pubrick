@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import { instagramPublicationRevisionMatches, readVerifiedFileRange, schema } from "@pubrick/db";
+import { instagramPublicationRevisionMatches, schema } from "@pubrick/db";
 import {
   INSTAGRAM_REEL_MAX_BYTES,
   type MetaMediaAccess,
@@ -8,7 +8,7 @@ import {
 import { and, eq, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { env, metaApplications } from "../env";
-import { mediaPath } from "./media.repository";
+import { verifiedMediaRange } from "./verified-media-range";
 
 /** Public access is limited to the worker's exact reviewed, current preparation claim. */
 @Injectable()
@@ -109,19 +109,12 @@ export class MetaMediaRepository {
     );
   }
 
-  // Keep the reservation until Express flushes (or the client closes), including slow downloads.
-  private reservedBytes = 0;
   async file(
     orgId: string,
     token: string,
     requestedRange: (size: number) => { start: number; end: number } | false | undefined,
     headOnly: boolean,
   ) {
-    let reserved = 0;
-    const release = () => {
-      this.reservedBytes -= reserved;
-      reserved = 0;
-    };
     try {
       const [clock] = await db
         .select({ now: sql<Date>`clock_timestamp()` })
@@ -138,33 +131,10 @@ export class MetaMediaRepository {
       const isVideo = claim.image.mimeType === "video/mp4";
       const limit = isVideo ? INSTAGRAM_REEL_MAX_BYTES : 8_000_000;
       if (claim.image.byteSize > limit || !(await this.authorized(orgId, claim))) throw new Error();
-      const requested = isVideo ? requestedRange(claim.image.byteSize) : undefined;
-      const range =
-        requested === false || headOnly
-          ? null
-          : (requested ?? { start: 0, end: claim.image.byteSize - 1 });
-      const memory = (range ? range.end - range.start + 1 : 0) + 64 * 1024;
-      if (this.reservedBytes + memory > 2 * (INSTAGRAM_REEL_MAX_BYTES + 64 * 1024))
-        throw new ServiceUnavailableException("Media service is busy");
-      reserved = memory;
-      this.reservedBytes += reserved;
-      const bytes = await readVerifiedFileRange(
-        mediaPath(claim.image.mediaId, isVideo ? "video" : "image"),
-        claim.image.byteSize,
-        limit,
-        claim.image.sha256,
-        range,
+      return await verifiedMediaRange(claim.image, requestedRange, headOnly, () =>
+        this.authorized(orgId, claim),
       );
-      if (!(await this.authorized(orgId, claim))) throw new Error();
-      return {
-        bytes,
-        requested,
-        total: claim.image.byteSize,
-        mimeType: claim.image.mimeType,
-        release,
-      };
     } catch (error) {
-      release();
       if (error instanceof ServiceUnavailableException) throw error;
       // Every refusal is opaque; tokens, claims, SQL parameters and file paths never enter the HTTP error.
       throw new NotFoundException("Approved image is unavailable");

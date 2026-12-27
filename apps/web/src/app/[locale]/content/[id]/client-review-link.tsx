@@ -1,21 +1,19 @@
 "use client";
 
-import { isOrganizationManager } from "@pubrick/shared";
-
+import {
+  type ClientReviewCreated as CreatedLink,
+  isOrganizationManager,
+  type ClientReviewStatus as LinkStatus,
+} from "@pubrick/shared";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api, apiVoid, errorMessage } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { ReviewUrl } from "../review-url";
 
-type LinkStatus = {
-  status: "none" | "pending" | "approved" | "changes_requested" | "expired" | "revoked" | "stale";
-  expiresAt: string | null;
-  reviewedAt: string | null;
-  comment: string | null;
-};
-type CreatedLink = { token: string; expiresAt: string; status: "pending" };
 const LINK_STATUSES: readonly LinkStatus["status"][] = [
   "none",
   "pending",
@@ -38,6 +36,7 @@ export function ClientReviewLink({
   editsPending?: boolean;
 }) {
   const t = useTranslations("ClientReviewLink");
+  const tw = useTranslations("InstagramWeek");
   const te = useTranslations("Errors");
   const locale = useLocale();
   const { data: session } = authClient.useSession();
@@ -49,10 +48,13 @@ export function ClientReviewLink({
   const [status, setStatus] = useState<LinkStatus | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const endpoint = `/api/content/${itemId}/client-review-link`;
 
+  const weekEndpoint = `/api/content/${itemId}/client-review-week`;
+  const inWeek = Boolean(status?.reviewDay && status.status !== "revoked");
+  const expiredWeek = inWeek && status?.expiresAt && Date.parse(status.expiresAt) <= Date.now();
   const load = useCallback(async () => {
     try {
       const result = await api<LinkStatus>(endpoint, { cache: "no-store" });
@@ -68,7 +70,6 @@ export function ClientReviewLink({
 
   useEffect(() => {
     setLink(null);
-    setCopied(false);
     // A changed draft closes the one-time URL even when the content ID stays the same.
     void revision;
     void load();
@@ -91,7 +92,6 @@ export function ClientReviewLink({
         comment: null,
       });
       setLink(`${window.location.origin}/${locale}/review/${encodeURIComponent(created.token)}`);
-      setCopied(false);
     } catch (err) {
       setError(errorMessage(err, t("error"), te));
     } finally {
@@ -104,10 +104,9 @@ export function ClientReviewLink({
     setBusy(true);
     setError(null);
     try {
-      await apiVoid(endpoint, { method: "DELETE" });
+      await apiVoid(inWeek ? weekEndpoint : endpoint, { method: "DELETE" });
       setStatus({ status: "revoked", expiresAt: null, reviewedAt: null, comment: null });
       setLink(null);
-      setCopied(false);
     } catch (err) {
       setError(errorMessage(err, t("error"), te));
     } finally {
@@ -115,13 +114,17 @@ export function ClientReviewLink({
     }
   }
 
-  async function copy() {
-    if (!link) return;
+  async function updateWeek() {
+    if (busy || editsPending) return;
+    setBusy(true);
+    setError(null);
     try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      setError(t("copyFailed"));
+      await apiVoid(`${weekEndpoint}/refresh`, { method: "POST", body: "{}" });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err, tw("error"), te));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -136,7 +139,7 @@ export function ClientReviewLink({
       )}
       {status ? (
         <p className="mt-3 text-sm text-fg" role="status">
-          {t(`status.${status.status}`)}
+          {t(`status.${expiredWeek && status.status === "stale" ? "expired" : status.status}`)}
           {status.expiresAt && status.status === "pending" && (
             <> · {t("expires", { date: new Date(status.expiresAt).toLocaleString(locale) })}</>
           )}
@@ -144,6 +147,20 @@ export function ClientReviewLink({
       ) : !error ? (
         <p className="mt-3 text-sm text-fg-secondary">{t("loading")}</p>
       ) : null}
+      {inWeek && status?.reviewDay && (
+        <Link
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-accent hover:underline"
+          href={`/${locale}/content?week=${status.reviewDay}`}
+        >
+          {tw("title")} ·{" "}
+          <time dateTime={status.reviewDay}>
+            {new Date(status.reviewDay).toLocaleDateString(locale, {
+              timeZone: "UTC",
+              dateStyle: "medium",
+            })}
+          </time>
+        </Link>
+      )}
       {status?.comment && (
         <div className="mt-3 rounded-control border border-border bg-bg-sunken p-3">
           <p className="text-xs font-medium text-fg-secondary">{t("clientComment")}</p>
@@ -151,19 +168,11 @@ export function ClientReviewLink({
         </div>
       )}
       {status && !["none", "revoked", "approved"].includes(status.status) && (
-        <p className="mt-2 text-sm text-fg-secondary">{t("approvalGateHint")}</p>
+        <p className="mt-2 text-sm text-fg-secondary">
+          {expiredWeek ? tw("expired") : inWeek ? tw("gate") : t("approvalGateHint")}
+        </p>
       )}
-      {link && (
-        <div className="mt-3 rounded-control border border-border bg-bg-sunken p-3">
-          <p className="text-sm text-fg-secondary">{t("oneTimeHint")}</p>
-          <p className="mt-2 break-all text-sm text-fg" data-testid="client-review-link">
-            {link}
-          </p>
-          <Button className="mt-3 min-h-11" variant="secondary" onClick={() => void copy()}>
-            {copied ? t("copied") : t("copy")}
-          </Button>
-        </div>
-      )}
+      {link && <ReviewUrl link={link} />}
       {error && (
         <p className="mt-3 text-sm text-danger" role="alert">
           {error}
@@ -176,7 +185,17 @@ export function ClientReviewLink({
       )}
       {canManage && status && (canCreate || !["none", "revoked"].includes(status.status)) && (
         <div className="mt-4 flex flex-wrap gap-2">
-          {canCreate && (
+          {canCreate && inWeek && !expiredWeek && status.status === "stale" && (
+            <Button
+              className="min-h-11"
+              variant="secondary"
+              disabled={busy || editsPending}
+              onClick={() => void updateWeek()}
+            >
+              {tw("update")}
+            </Button>
+          )}
+          {canCreate && !inWeek && (
             <Button
               className="min-h-11"
               variant="secondary"
@@ -193,7 +212,7 @@ export function ClientReviewLink({
               disabled={busy}
               onClick={() => void revoke()}
             >
-              {t("revoke")}
+              {inWeek ? tw("revoke") : t("revoke")}
             </Button>
           )}
         </div>

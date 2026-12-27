@@ -6,7 +6,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, noarchive: true },
 };
 
-export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function ReviewPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ week?: string }>;
+}) {
   const { token } = await params;
-  return <ClientReviewPage token={token} />;
+  const week = (await searchParams).week === "1";
+  return <ClientReviewPage key={token} token={token} week={week} />;
 }

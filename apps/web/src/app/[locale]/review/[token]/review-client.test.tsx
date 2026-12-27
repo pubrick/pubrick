@@ -1,6 +1,8 @@
+import { clientReviewVerdictSchema } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@/test/render";
+import ReviewPage from "./page";
 import ClientReviewPage from "./review-client";
 
 const preview = {
@@ -135,4 +137,145 @@ it("renders saved inline images and captions after their article paragraphs", as
     image.compareDocumentPosition(screen.getByText("Second paragraph.")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+});
+
+it("keeps decisions separate, skips stale drafts and names the exact carousel slide in the comment", async () => {
+  const mock = vi.mocked(fetch);
+  const channel = { name: "Pottery", platform: "instagram_native", body: "Caption" };
+  const route = "/api/client-review";
+  mock.mockImplementation(async (url, init) => {
+    switch (url) {
+      case `${route}/group/week`:
+        return jsonResponse(200, {
+          expiresAt: preview.expiresAt,
+          items: [
+            { day: "2026-09-21", token: "one" },
+            { day: "2026-09-22", token: null },
+            { day: "2026-09-23", token: "two" },
+            { day: "2026-09-24", token: null, closed: true },
+          ],
+        });
+      case `${route}/one`:
+        return jsonResponse(200, {
+          ...preview,
+          status: "approved",
+          comment: "Looks good",
+          preview: {
+            ...preview.preview,
+            title: "First",
+            channels: [
+              {
+                ...channel,
+                instagram: {
+                  format: "reel",
+                  assets: [{ url: `${route}/one/instagram/0/0`, mimeType: "video/mp4" }],
+                },
+              },
+            ],
+          },
+        });
+      case `${route}/two`:
+        return jsonResponse(200, {
+          ...preview,
+          preview: {
+            ...preview.preview,
+            title: "Second",
+            channels: [
+              {
+                ...channel,
+                instagram: {
+                  format: "carousel",
+                  assets: [0, 1].map((i) => ({
+                    url: `${route}/two/instagram/0/${i}`,
+                    mimeType: "image/jpeg",
+                  })),
+                },
+              },
+            ],
+          },
+        });
+      case `${route}/two/verdict`:
+        return jsonResponse(200, {
+          status: "changes_requested",
+          comment: JSON.parse(String(init?.body)).comment,
+          reviewedAt: "2026-09-22T13:00:00Z",
+        });
+      default:
+        return jsonResponse(404, {});
+    }
+  });
+  const user = userEvent.setup();
+  render(
+    await ReviewPage({
+      params: Promise.resolve({ token: "group" }),
+      searchParams: Promise.resolve({ week: "1" }),
+    }),
+  );
+  const first = await screen.findByRole("button", { name: /First/ });
+  await user.click(first);
+  expect(screen.getByText("Looks good")).toBeVisible();
+  expect(screen.getByLabelText("Reel")).toHaveAttribute("src", `${route}/one/instagram/0/0`);
+  expect(screen.queryByRole("button", { name: "Approve draft" })).toBeNull();
+  expect(screen.getByText("Awaiting update")).toBeVisible();
+  expect(screen.getByText("Review closed")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Second/ }));
+  await user.click(screen.getByRole("button", { name: "Slide 2" }));
+  expect(screen.getByRole("img", { name: "Slide 2" })).toHaveAttribute(
+    "src",
+    `${route}/two/instagram/0/1`,
+  );
+  await user.click(screen.getByRole("button", { name: "Request changes" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Tell the team what needs to change.");
+  await user.type(screen.getByRole("textbox"), "Fix the date");
+  await user.click(screen.getByRole("button", { name: "Request changes" }));
+  expect(await screen.findByText("Slide 2 · Pottery Fix the date")).toBeVisible();
+  await user.click(first);
+  expect(screen.getByText("Looks good")).toBeVisible();
+  expect(mock).toHaveBeenCalledTimes(4);
+  for (const [, init] of mock.mock.calls)
+    expect(init).toMatchObject({
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+  const [url, init] = mock.mock.calls[3] ?? [];
+  expect(url).toBe(`${route}/two/verdict`);
+  expect(init?.method).toBe("POST");
+  const body = JSON.parse(String(init?.body));
+  expect(body).toEqual({
+    verdict: "changes_requested",
+    comment: "Slide 2 · Pottery\nFix the date",
+  });
+  expect(clientReviewVerdictSchema.parse(body)).toEqual(body);
+});
+
+it("shows mixed Story frames with their private URLs and controls", async () => {
+  const path = "/api/client-review/stories/instagram/0/";
+  vi.mocked(fetch).mockResolvedValue(
+    jsonResponse(200, {
+      ...preview,
+      preview: {
+        ...preview.preview,
+        channels: [
+          {
+            name: "Studio",
+            platform: "instagram",
+            body: "Story captions",
+            instagram: {
+              format: "stories",
+              assets: [
+                { url: `${path}0`, mimeType: "image/jpeg" },
+                { url: `${path}1`, mimeType: "video/mp4" },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  render(<ClientReviewPage token="stories" />);
+  expect(await screen.findByRole("img", { name: "Frame 1" })).toHaveAttribute("src", `${path}0`);
+  const video = screen.getByLabelText("Frame 2");
+  expect(video).toHaveAttribute("controls");
+  expect(video).toHaveAttribute("src", `${path}1`);
 });

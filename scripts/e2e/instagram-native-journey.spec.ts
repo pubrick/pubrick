@@ -1,13 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { submitSignup } from "./signup";
 
-test("a studio prepares and reviews a native carousel, then a Reel, for one Instagram account", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
+async function createStudio(page: Page) {
   const database = process.env.DATABASE_URL;
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: sandbox identity from the owned browser runner.
   const disposable = process.env.PUBRICK_E2E_DISPOSABLE;
@@ -58,6 +55,14 @@ test("a studio prepares and reviews a native carousel, then a Reel, for one Inst
   } finally {
     await pool.end();
   }
+  return { brandId: brand.id, native };
+}
+
+test("a studio prepares and reviews a native carousel, then a Reel, for one Instagram account", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await createStudio(page);
   await page.goto("/en/content/new");
   await page.getByLabel("Brand", { exact: true }).selectOption({ label: "Clay notebook" });
   await page.getByRole("checkbox", { name: /Studio Instagram/ }).check();
@@ -115,4 +120,127 @@ test("a studio prepares and reviews a native carousel, then a Reel, for one Inst
     .toEqual([720, 1280]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // This account has no real credential. Stopping at review keeps this journey offline.
+});
+
+test("one Instagram week keeps two approvals when an editor replaces the requested slide", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const { brandId, native } = await createStudio(page);
+  const manual = await page.request.post("/api/channels", {
+    data: { brandId, name: "Story handoff", platform: "instagram" },
+  });
+  expect(manual.ok()).toBe(true);
+  const manualId = (await manual.json()).id;
+  const upload = await page.request.post(`/api/media?brandId=${brandId}`, {
+    multipart: {
+      file: (await import("node:fs")).createReadStream(
+        "docs/examples/instagram-carousel/tea-bowl.jpg",
+      ),
+    },
+  });
+  expect(upload.ok()).toBe(true);
+  const mediaId = (await upload.json()).id;
+  async function post(title: string, channel: string) {
+    const response = await page.request.post("/api/content", {
+      data: { brandId, title, body: "The studio process.", channelIds: [channel] },
+    });
+    expect(response.ok()).toBe(true);
+    return (await response.json()).id as string;
+  }
+  const reel = await post("Wheel demo", native);
+  const story = await post("Kiln notes", manualId);
+  const carousel = await post("Glaze colours", native);
+  for (const [id, format] of [
+    [reel, "reel"],
+    [story, "stories"],
+  ] as const) {
+    const saved = await page.request.put(`/api/content/${id}/instagram-studio/${format}`, {
+      data: {
+        expectedRevision: 0,
+        caption: "At the studio",
+        shots: ["Shaping", "Glazing"].map((text) => ({
+          id: randomUUID(),
+          text,
+          direction: "Private production note",
+          durationSeconds: 2,
+          mediaId,
+        })),
+      },
+    });
+    expect(saved.ok()).toBe(true);
+  }
+  await page.goto(`/en/content/${reel}`);
+  const studio = page.getByRole("region", { name: "Reels and Stories" });
+  await studio.getByRole("button", { name: "Reel", exact: true }).click();
+  await studio.getByRole("button", { name: "Prepare for approval", exact: true }).click();
+  await expect(page.getByRole("region", { name: /Reel for / })).toBeVisible({ timeout: 60_000 });
+  async function prepareCarousel(revised: boolean) {
+    await page.goto(`/en/content/${carousel}`);
+    await page.getByRole("button", { name: "Edit carousel" }).click();
+    await page.getByRole("button", { name: "Slide 2 of 2" }).click();
+    await page.getByLabel("Slide text", { exact: true }).fill(revised ? "Cobalt blue" : "Midnight");
+    await page.getByRole("button", { name: "Save carousel", exact: true }).click();
+    const prepared = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/instagram/carousel"),
+    );
+    await page.getByRole("button", { name: "Prepare for approval", exact: true }).first().click();
+    expect((await prepared).ok()).toBe(true);
+    await expect(page.getByRole("region", { name: /Carousel for .* · 2 slides/ })).toBeVisible();
+  }
+  await prepareCarousel(false);
+  await page.goto("/en/content");
+  for (const title of ["Wheel demo", "Kiln notes", "Glaze colours"]) {
+    await page.getByRole("checkbox", { name: `Select ${title}`, exact: true }).check();
+  }
+  await page.getByRole("button", { name: "Instagram week", exact: true }).click();
+  await page.getByLabel("Include Stories · Kiln notes").check();
+  await page.getByRole("button", { name: "Create week link", exact: true }).click();
+  const link = await page.getByTestId("client-review-link").innerText({ timeout: 60_000 });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const guest = await context.newPage();
+    await guest.goto(link);
+    const visit = (title: string) =>
+      guest
+        .getByRole("navigation", { name: /Instagram week/i })
+        .getByRole("button", { name: new RegExp(title) })
+        .click();
+    for (const title of ["Wheel demo", "Kiln notes"]) {
+      await visit(title);
+      if (title === "Wheel demo") {
+        await expect
+          .poll(() => guest.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth))
+          .toBe(720);
+      } else {
+        await expect(guest.getByRole("button", { name: "Frame 2" })).toBeVisible();
+        await expect(guest.getByText("Story caption", { exact: true })).toBeVisible();
+        await expect(guest.getByText("Manual post text", { exact: true })).toBeVisible();
+        await expect(guest.getByText("Private production note")).toHaveCount(0);
+      }
+      await guest.getByRole("button", { name: /^Approve/ }).click();
+      await expect(guest.getByText("Approval recorded", { exact: true })).toBeVisible();
+    }
+    await visit("Glaze colours");
+    await guest.getByRole("button", { name: "Slide 2", exact: true }).click();
+    await guest.getByLabel("Comment (optional when approving)").fill("Please name the blue glaze.");
+    await guest.getByRole("button", { name: "Request changes", exact: true }).click();
+    await expect(guest.getByText(/Slide 2.*Please name the blue glaze/s).last()).toBeVisible();
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await prepareCarousel(true);
+    await page.getByRole("button", { name: "Update in week" }).click();
+    await expect(page.getByRole("button", { name: "Update in week" })).toHaveCount(0);
+    await guest.reload();
+    await visit("Glaze colours");
+    await expect(guest.getByRole("button", { name: "Request changes" })).toBeVisible();
+    for (const title of ["Wheel demo", "Kiln notes"]) {
+      await visit(title);
+      await expect(guest.getByText("Approval recorded", { exact: true })).toBeVisible();
+    }
+  } finally {
+    await context.close();
+  }
 });

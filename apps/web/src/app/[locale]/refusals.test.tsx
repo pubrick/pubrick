@@ -8,7 +8,9 @@ import es from "../../../messages/es.json";
 import ru from "../../../messages/ru.json";
 import BrandPage from "./brands/[id]/page";
 import BrandsPage from "./brands/page";
+import { ClientReviewLink } from "./content/[id]/client-review-link";
 import ContentItemPage from "./content/[id]/page";
+import { InstagramWeek } from "./content/instagram-week";
 import NewContentPage from "./content/new/page";
 import RunPage from "./content/runs/[id]/page";
 import { RoleTemplateOutcomes } from "./settings/prompts/templates/outcomes";
@@ -649,5 +651,64 @@ describe("role template outcomes", () => {
     );
     await userEvent.setup().click(screen.getByText(es.RoleTemplates.outcomesTitle));
     await expectShown(es.Errors.forbidden, sentence);
+  });
+});
+
+describe("Instagram week editor refusals", () => {
+  const sentence = "An Instagram draft changed.";
+  const refused = () => jsonResponse(409, refusalBody(409, "client_review_invalid", sentence));
+  it("translates a failed creation", async () => {
+    const user = userEvent.setup();
+    serve((url, method) =>
+      method === "POST" && url === `/api/content/${ITEM_ID}/client-review-week`
+        ? refused()
+        : undefined,
+    );
+    render(
+      <InstagramWeek
+        items={[
+          {
+            id: ITEM_ID,
+            title: "Vase",
+            deliveries: [{ id: "a1", name: "Studio", manual: true, scheduledAt: null }],
+          },
+        ]}
+        selectedIds={[ITEM_ID]}
+        onCreated={vi.fn()}
+      />,
+      { locale: "ru" },
+    );
+    await user.click(screen.getByRole("button", { name: ru.InstagramWeek.title }));
+    await user.click(screen.getByRole("button", { name: ru.InstagramWeek.create }));
+    await expectShown(ru.Errors.client_review_invalid, sentence);
+  });
+
+  it.each(["update", "revoke"] as const)("translates a failed %s", async (action) => {
+    const user = userEvent.setup();
+    serve((url, method) => {
+      if (method === "GET" && url === `/api/content/${ITEM_ID}/client-review-link`)
+        return jsonResponse(200, {
+          reviewDay: "2026-09-22",
+          status: "stale",
+          expiresAt: "2099-12-25T10:00:00Z",
+          comment: null,
+          reviewedAt: null,
+        });
+      if (
+        action === "update" &&
+        method === "POST" &&
+        url === `/api/content/${ITEM_ID}/client-review-week/refresh`
+      )
+        return refused();
+      if (
+        action === "revoke" &&
+        method === "DELETE" &&
+        url === `/api/content/${ITEM_ID}/client-review-week`
+      )
+        return refused();
+    });
+    render(<ClientReviewLink itemId={ITEM_ID} revision="v1" canCreate />, { locale: "es" });
+    await user.click(await screen.findByRole("button", { name: es.InstagramWeek[action] }));
+    await expectShown(es.Errors.client_review_invalid, sentence);
   });
 });

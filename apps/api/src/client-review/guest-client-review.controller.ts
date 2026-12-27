@@ -18,6 +18,7 @@ import { LRUCache } from "lru-cache";
 import { tooManyRequests } from "../api-error";
 import { ZodValidationPipe } from "../validation.pipe";
 import { ClientReviewRepository } from "./client-review.repository";
+import { ClientReviewWeekRepository } from "./client-review-week.repository";
 
 // The workspace already ships lru-cache. Its fixed TTL and bounded key space
 // give these public capability routes a small per-process throttle without a
@@ -39,7 +40,7 @@ function consume(cache: LRUCache<string, { count: number }>, key: string, limit:
   entry.count += 1;
 }
 
-function limitGuest(token: string, request: Request, verdict = false): void {
+export function limitGuest(token: string, request: Request, verdict = false): void {
   const hash = createHash("sha256").update(token).digest("hex");
   // socket.remoteAddress cannot be forged with X-Forwarded-For. Behind one
   // reverse proxy this generous ceiling is shared by its clients.
@@ -50,7 +51,19 @@ function limitGuest(token: string, request: Request, verdict = false): void {
 @Controller("client-review/:token")
 @AllowAnonymous()
 export class GuestClientReviewController {
-  constructor(private readonly reviews: ClientReviewRepository) {}
+  constructor(
+    private readonly reviews: ClientReviewRepository,
+    private readonly weeks: ClientReviewWeekRepository,
+  ) {}
+
+  @Get("week")
+  @Header("Cache-Control", "private, no-store")
+  @Header("Referrer-Policy", "no-referrer")
+  @Header("X-Robots-Tag", "noindex, nofollow")
+  week(@Param("token") token: string, @Req() request: Request) {
+    limitGuest(token, request);
+    return this.weeks.guest(token);
+  }
 
   @Get()
   @Header("Cache-Control", "private, no-store")

@@ -985,7 +985,7 @@ const {
 type AdaptationListRow = Omit<
   Awaited<ReturnType<ContentRepository["adaptationsFor"]>>[number],
   "partialTelegram" | "deliveryReceipt" | "instagramPublication" | "instagramProjectRevision"
->;
+> & { instagramFormat?: "carousel" | "reel" };
 
 /**
  * The columns `get` needs to answer "which sentences are still the AI's" —
@@ -1432,7 +1432,12 @@ export class ContentRepository {
     const byItem = new Map<string, AdaptationListRow[]>(contentItemIds.map((id) => [id, []]));
     if (contentItemIds.length === 0) return byItem;
     const rows = await db
-      .select(ADAPTATION_LIST_COLUMNS)
+      .select({
+        ...ADAPTATION_LIST_COLUMNS,
+        instagramFormat: sql<
+          "carousel" | "reel" | null
+        >`${schema.adaptations.instagramPublication}->>'format'`,
+      })
       .from(schema.adaptations)
       .where(
         and(
@@ -1446,7 +1451,9 @@ export class ContentRepository {
       // it — so without this, one draft's channel strip depends on what other
       // drafts are on the same page.
       .orderBy(asc(schema.adaptations.createdAt), asc(schema.adaptations.id));
-    for (const row of rows) byItem.get(row.contentItemId)?.push(row);
+    for (const { instagramFormat, ...row } of rows) {
+      byItem.get(row.contentItemId)?.push(instagramFormat ? { ...row, instagramFormat } : row);
+    }
     return byItem;
   }
 
@@ -1556,7 +1563,20 @@ export class ContentRepository {
         : assignmentQueuePredicate(orgId, assignment.data, options.assigneeUserId ?? ""),
     );
     const page = await db
-      .select({ ...ITEM_COLUMNS, cursorAt: CURSOR_AT, assignment: contentAssignmentSummarySql() })
+      .select({
+        ...ITEM_COLUMNS,
+        cursorAt: CURSOR_AT,
+        assignment: contentAssignmentSummarySql(),
+        reviewDay: sql<string | null>`(select r.review_day::text from client_review_links r
+          where r.org_id = ${schema.contentItems.orgId} and r.content_item_id = ${schema.contentItems.id}
+            and r.revoked_at is null and r.series_hash is not null)`,
+        reviewStories: sql<boolean>`exists(select 1 from client_review_links r
+          where r.org_id = ${schema.contentItems.orgId} and r.content_item_id = ${schema.contentItems.id}
+            and r.revoked_at is null and r.story_review is not null)`,
+        hasSavedStories: sql<boolean>`exists(select 1 from instagram_studios i
+          where i.org_id = ${schema.contentItems.orgId} and i.content_item_id = ${schema.contentItems.id}
+            and i.format = 'stories')`,
+      })
       .from(schema.contentItems)
       .where(where)
       // NEWEST FIRST, TIES BROKEN BY `id`. This query had no `ORDER BY` of any
@@ -1591,10 +1611,21 @@ export class ContentRepository {
       const evidence = aiEvidence.get(item.id) ?? NO_AI_EVIDENCE;
       // The poll needs the full body for the provenance verdict, but only a
       // bounded first-line label crosses the wire when the saved title is blank.
-      const { body, cursorAt: _cursorAt, assignment: savedAssignment, ...card } = item;
+      const {
+        body,
+        cursorAt: _cursorAt,
+        assignment: savedAssignment,
+        reviewDay,
+        reviewStories,
+        hasSavedStories,
+        ...card
+      } = item;
       const titlePreview = card.title?.trim() ? null : contentDisplayTitle(null, body);
       return {
         ...card,
+        ...(reviewDay ? { reviewDay } : {}),
+        ...(reviewStories ? { reviewStories } : {}),
+        ...(hasSavedStories ? { hasSavedStories } : {}),
         ...(titlePreview ? { titlePreview } : {}),
         // The optional wire field omits only the never-created default. A cleared
         // assignment still carries its saved revision, and unavailable members retain their identity.

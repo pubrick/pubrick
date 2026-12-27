@@ -39,7 +39,7 @@ import { RefineCaller } from "./refine.caller";
  */
 @Module({
   imports: [AiCredentialsModule, MediaModule],
-  exports: [ContentRepository],
+  exports: [ContentRepository, InstagramStudioExportService],
   controllers: [
     ContentController,
     InstagramCarouselController,

@@ -1,10 +1,12 @@
 # Development roadmap
 
-Updated 7 December 2026. **Instagram content creation is the first development priority.** A self-hosted creator can turn a saved post into an illustrated carousel, a Reel or a Story sequence and transfer the exported files to Instagram. These workflows work with the creator’s own photos and clips before the operator configures a Meta application.
+Updated 27 December 2026. **Instagram content creation is the first development priority.** A self-hosted creator can turn a saved post into an illustrated carousel, a Reel or a Story sequence and transfer the exported files to Instagram. These workflows work with the creator’s own photos and clips before the operator configures a Meta application.
 
 ## Instagram-first milestones
 
 The first two milestones cover creation and manual handoff. Follow the [ceramics carousel example](examples/instagram-carousel/README.md) or the [three-shot Reel and Story walkthrough](instagram-studio.md) to try them. The third milestone adds direct delivery of approved carousels and Reels to the existing single-photo destination. The editor, approval, worker and provider-protocol paths have local acceptance coverage. A real Instagram receipt for each new format remains outstanding. See the [Meta format limits](meta.md) and [capability inventory](porting-status.md).
+
+The fourth milestone has a [weekly review workflow](client-review.md#review-an-instagram-week). The [browser scenario](../scripts/e2e/instagram-native-journey.spec.ts) uses a separate mobile guest session to approve a Reel and Stories, request a slide edit and revisit the same link after the editor replaces the carousel. This local test uses synthetic accounts and stops before publication.
 
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |
