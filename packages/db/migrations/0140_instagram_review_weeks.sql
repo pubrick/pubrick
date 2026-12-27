@@ -1,0 +1,5 @@
+ALTER TABLE "client_review_links" ADD COLUMN "series_hash" text;--> statement-breakpoint
+ALTER TABLE "client_review_links" ADD COLUMN "review_day" date;--> statement-breakpoint
+ALTER TABLE "client_review_links" ADD COLUMN "story_review" jsonb;--> statement-breakpoint
+CREATE INDEX "client_review_links_series_idx" ON "client_review_links" USING btree ("series_hash") WHERE "client_review_links"."series_hash" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "client_review_links" ADD CONSTRAINT "client_review_links_series_pair_check" CHECK (("client_review_links"."series_hash" IS NULL AND "client_review_links"."review_day" IS NULL AND "client_review_links"."story_review" IS NULL) OR ("client_review_links"."series_hash" IS NOT NULL AND length("client_review_links"."series_hash") = 64 AND "client_review_links"."review_day" IS NOT NULL));

@@ -904,12 +904,14 @@ export const adaptationDtoSchema = z.strictObject({
 export type AdaptationDto = z.infer<typeof adaptationDtoSchema>;
 
 /** Queue cards omit the frozen reply and inspected receipt; both belong on item detail. */
-export const adaptationListDtoSchema = adaptationDtoSchema.omit({
-  instagramPublication: true,
-  instagramProjectRevision: true,
-  partialTelegram: true,
-  deliveryReceipt: true,
-});
+export const adaptationListDtoSchema = adaptationDtoSchema
+  .omit({
+    instagramPublication: true,
+    instagramProjectRevision: true,
+    partialTelegram: true,
+    deliveryReceipt: true,
+  })
+  .extend({ instagramFormat: z.enum(["carousel", "reel"]).nullish() });
 export type AdaptationListDto = z.infer<typeof adaptationListDtoSchema>;
 
 const TITLE_PREVIEW_LENGTH = 80;
@@ -958,6 +960,9 @@ export function contentDisplayTitle(title: string | null, body?: string): string
  * version text it was reached from never does.
  */
 export const contentListItemDtoSchema = z.strictObject({
+  reviewDay: z.iso.date().nullish(),
+  hasSavedStories: z.boolean().optional(),
+  reviewStories: z.boolean().optional(),
   id: z.string().uuid(),
   brandId: z.string().uuid(),
   title: z.string().nullable(),

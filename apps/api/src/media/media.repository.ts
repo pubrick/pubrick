@@ -404,11 +404,23 @@ export class MediaRepository {
           .where(
             and(
               eq(schema.adaptations.orgId, orgId),
-              sql`(${schema.adaptations.instagramPublication}->'assets') @> ${JSON.stringify([{ mediaId: id }])}::jsonb`,
+              sql`(${schema.adaptations.instagramPublication}->'assets') @> ${JSON.stringify([{ mediaId: locked.id }])}::jsonb`,
             ),
           )
           .limit(1);
-        if (prepared)
+        const links = schema.clientReviewLinks;
+        const [sharedStory] = await tx
+          .select({ id: links.id })
+          .from(links)
+          .where(
+            and(
+              eq(links.orgId, orgId),
+              sql`${links.revokedAt} is null and ${links.expiresAt} > clock_timestamp()`,
+              sql`(${links.storyReview}->'assets') @> ${JSON.stringify([{ mediaId: locked.id }])}::jsonb`,
+            ),
+          )
+          .limit(1);
+        if (prepared || sharedStory)
           throw conflict(
             "media_in_use",
             "Remove this media from its prepared Instagram destination before deleting it",

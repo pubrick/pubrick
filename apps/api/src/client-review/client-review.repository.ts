@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { schema } from "@pubrick/db";
 import type {
@@ -8,7 +8,7 @@ import type {
   ClientReviewVerdictInput,
 } from "@pubrick/shared";
 import { isOrganizationManager } from "@pubrick/shared";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { badRequest, conflict, forbidden, gone, notFound } from "../api-error";
 import {
   type EditorialSnapshot as ReviewSnapshot,
@@ -18,47 +18,18 @@ import {
 import { db } from "../db";
 import { MediaRepository } from "../media/media.repository";
 import { holdOrganization } from "../organization-lock";
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type Reader = Tx | typeof db;
-
-const LINK_COLUMNS = {
-  id: schema.clientReviewLinks.id,
-  orgId: schema.clientReviewLinks.orgId,
-  contentItemId: schema.clientReviewLinks.contentItemId,
-  snapshotHash: schema.clientReviewLinks.snapshotHash,
-  expiresAt: schema.clientReviewLinks.expiresAt,
-  revokedAt: schema.clientReviewLinks.revokedAt,
-  verdict: schema.clientReviewLinks.verdict,
-  comment: schema.clientReviewLinks.comment,
-  reviewedAt: schema.clientReviewLinks.reviewedAt,
-};
-
-const OPEN_ITEM_STATUSES = new Set(["draft", "rejected", "failed"]);
-
-function sha256(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
-
-/** The shared locking order is adaptations, then content_items, then this link. */
-async function lockItemForLink(tx: Tx, orgId: string, itemId: string): Promise<ReviewSnapshot> {
-  await tx
-    .select({ id: schema.adaptations.id })
-    .from(schema.adaptations)
-    .where(and(eq(schema.adaptations.orgId, orgId), eq(schema.adaptations.contentItemId, itemId)))
-    .orderBy(asc(schema.adaptations.id))
-    .for("update");
-  const [item] = await tx
-    .select({ id: schema.contentItems.id })
-    .from(schema.contentItems)
-    .where(and(eq(schema.contentItems.orgId, orgId), eq(schema.contentItems.id, itemId)))
-    .limit(1)
-    .for("update");
-  if (!item) throw notFound("content_not_found", "Content item not found");
-  const snapshot = await snapshotFor(tx, orgId, itemId);
-  if (!snapshot) throw notFound("content_not_found", "Content item not found");
-  return snapshot;
-}
+import { hasReviewAsset, instagramGuestChannels, reviewSelection } from "./instagram-review-media";
+import {
+  LINK_COLUMNS,
+  lockItemForLink,
+  lockReviewLinks,
+  matchesReview,
+  OPEN_ITEM_STATUSES,
+  type Reader,
+  requireReviewable,
+  sha256,
+  type Tx,
+} from "./review-links";
 
 async function latestLink(reader: Reader, orgId: string, itemId: string) {
   const [link] = await reader
@@ -70,7 +41,11 @@ async function latestLink(reader: Reader, orgId: string, itemId: string) {
         eq(schema.clientReviewLinks.contentItemId, itemId),
       ),
     )
-    .orderBy(desc(schema.clientReviewLinks.createdAt), desc(schema.clientReviewLinks.id))
+    .orderBy(
+      sql`(${schema.clientReviewLinks.revokedAt} IS NULL) DESC`,
+      desc(schema.clientReviewLinks.createdAt),
+      desc(schema.clientReviewLinks.id),
+    )
     .limit(1);
   return link ?? null;
 }
@@ -91,7 +66,7 @@ export async function requireClientReviewApproval(tx: Tx, orgId: string, itemId:
     .for("update");
   if (!link) return;
   const snapshot = await snapshotFor(tx, orgId, itemId);
-  if (!snapshot || link.verdict !== "approved" || snapshotHash(snapshot) !== link.snapshotHash) {
+  if (!snapshot || link.verdict !== "approved" || !(await matchesReview(tx, snapshot, link))) {
     throw conflict(
       "client_review_required",
       "Current client approval is required before publishing",
@@ -122,18 +97,13 @@ export class ClientReviewRepository {
     await db.transaction(async (tx) => {
       await holdOrganization(tx, orgId);
       const snapshot = await lockItemForLink(tx, orgId, itemId);
-      if (snapshot.channels.some((channel) => channel.instagramPublication)) {
-        throw conflict(
-          "instagram_review_in_editor",
-          "Review the prepared Instagram assets in the content editor",
-        );
-      }
-      if (!OPEN_ITEM_STATUSES.has(snapshot.status) || snapshot.channels.length === 0) {
+      await requireReviewable(tx, snapshot);
+      const [current] = await lockReviewLinks(tx, orgId, [itemId]);
+      if (current?.seriesHash)
         throw conflict(
           "client_review_invalid",
-          "Only an unsent post with channels can be sent for client review",
+          "Revoke the weekly review before replacing its link",
         );
-      }
       await tx
         .update(schema.clientReviewLinks)
         .set({ revokedAt: new Date() })
@@ -163,11 +133,12 @@ export class ClientReviewRepository {
     if (!link) return { status: "none", expiresAt: null, reviewedAt: null, comment: null };
     const status = link.revokedAt
       ? "revoked"
-      : snapshotHash(snapshot) !== link.snapshotHash
+      : !(await matchesReview(db, snapshot, link))
         ? "stale"
         : (link.verdict ?? (link.expiresAt.getTime() <= Date.now() ? "expired" : "pending"));
     return {
       status,
+      ...(!link.revokedAt && link.reviewDay ? { reviewDay: link.reviewDay } : {}),
       expiresAt: link.expiresAt.toISOString(),
       reviewedAt: link.reviewedAt?.toISOString() ?? null,
       comment: link.comment,
@@ -178,6 +149,9 @@ export class ClientReviewRepository {
     await this.requireOwner(orgId, userId);
     await db.transaction(async (tx) => {
       await lockItemForLink(tx, orgId, itemId);
+      const [current] = await lockReviewLinks(tx, orgId, [itemId]);
+      if (current?.seriesHash)
+        throw conflict("client_review_invalid", "Revoke the entire weekly review instead");
       await tx
         .update(schema.clientReviewLinks)
         .set({ revokedAt: new Date() })
@@ -214,11 +188,25 @@ export class ClientReviewRepository {
     if (
       !snapshot ||
       !OPEN_ITEM_STATUSES.has(snapshot.status) ||
-      snapshotHash(snapshot) !== link.snapshotHash
+      !(await matchesReview(db, snapshot, link))
     ) {
       throw gone("client_review_link_closed", "Review link is no longer available");
     }
     return { link, snapshot };
+  }
+
+  async instagramMedia(token: string, channel: number, position: number) {
+    const { link, snapshot } = await this.livePreview(token);
+    const destination = snapshot.channels[channel];
+    const asset = destination && reviewSelection(destination, link.storyReview)?.assets[position];
+    if (!asset || !(await hasReviewAsset(db, snapshot, asset))) throw new NotFoundException();
+    return {
+      asset,
+      stillVisible: async () => {
+        const current = await this.livePreview(token);
+        return current.link.id === link.id && hasReviewAsset(db, current.snapshot, asset);
+      },
+    };
   }
 
   async guest(token: string): Promise<ClientReviewGuest> {
@@ -229,7 +217,7 @@ export class ClientReviewRepository {
       preview: {
         title: snapshot.title,
         body: snapshot.body,
-        channels: snapshot.channels.map(({ name, platform, body }) => ({ name, platform, body })),
+        channels: instagramGuestChannels(token, snapshot, link.storyReview),
         coverUrl: snapshot.coverMediaId ? `/api/client-review/${token}/cover` : null,
         videoUrl: snapshot.videoMediaId ? `/api/client-review/${token}/video` : null,
         images: snapshot.images.map(({ mediaId: _mediaId, ...image }) => image),
@@ -322,10 +310,7 @@ export class ClientReviewRepository {
       if (link.verdict !== null) {
         throw conflict("client_review_link_closed", "Review decision has already been recorded");
       }
-      if (
-        !OPEN_ITEM_STATUSES.has(snapshot.status) ||
-        snapshotHash(snapshot) !== link.snapshotHash
-      ) {
+      if (!OPEN_ITEM_STATUSES.has(snapshot.status) || !(await matchesReview(tx, snapshot, link))) {
         throw gone("client_review_link_closed", "Review link is no longer available");
       }
       const reviewedAt = new Date();

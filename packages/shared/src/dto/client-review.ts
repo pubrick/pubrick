@@ -28,6 +28,7 @@ export const clientReviewVerdictSchema = z
 export type ClientReviewVerdictInput = z.infer<typeof clientReviewVerdictSchema>;
 
 export const clientReviewStatusSchema = z.object({
+  reviewDay: z.iso.date().optional(),
   status: z.enum([
     "none",
     "pending",
@@ -56,7 +57,30 @@ export const clientReviewGuestSchema = z.object({
   preview: z.object({
     title: z.string(),
     body: z.string(),
-    channels: z.array(z.object({ name: z.string(), platform: z.string(), body: z.string() })),
+    channels: z.array(
+      z.object({
+        name: z.string(),
+        platform: z.string(),
+        body: z.string(),
+        instagram: z
+          .object({
+            format: z.enum(["carousel", "reel", "stories"]),
+            caption: z.string().optional(),
+            assets: z
+              .array(
+                z.object({
+                  url: z
+                    .string()
+                    .regex(/^\/api\/client-review\/[A-Za-z0-9_-]{43}\/instagram\/\d+\/\d+$/),
+                  mimeType: z.enum(["image/jpeg", "video/mp4"]),
+                }),
+              )
+              .min(1)
+              .max(10),
+          })
+          .optional(),
+      }),
+    ),
     coverUrl: z.string().nullable(),
     videoUrl: z.string().nullable(),
     images: z
@@ -82,3 +106,57 @@ export const clientReviewVerdictResultSchema = z.object({
   reviewedAt: z.iso.datetime(),
 });
 export type ClientReviewVerdictResult = z.infer<typeof clientReviewVerdictResultSchema>;
+
+export type StoryReview = {
+  revision: number;
+  caption: string;
+  assets: Array<{
+    mediaId: string;
+    sha256: string;
+    mimeType: "image/jpeg" | "video/mp4";
+    byteSize: number;
+  }>;
+};
+
+// Calendar days are local editorial labels. UTC arithmetic avoids daylight-saving shifts.
+function weekStart(day: string) {
+  const date = new Date(day);
+  return date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+}
+
+export const clientReviewWeekCreateSchema = clientReviewCreateSchema
+  .extend({
+    items: z
+      .array(
+        z.strictObject({
+          itemId: z.uuid(),
+          day: z.iso.date(),
+          stories: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  })
+  .strict()
+  .refine(
+    ({ items }) =>
+      new Set(items.map((item) => item.itemId.toLowerCase())).size === items.length &&
+      new Set(items.map((item) => weekStart(item.day))).size === 1,
+    { path: ["items"], message: "Choose distinct posts within one Monday–Sunday week." },
+  );
+export type ClientReviewWeekCreate = z.infer<typeof clientReviewWeekCreateSchema>;
+
+export const clientReviewWeekGuestSchema = z.object({
+  expiresAt: z.iso.datetime(),
+  items: z
+    .array(
+      z.object({
+        day: z.iso.date(),
+        token: clientReviewCreatedSchema.shape.token.nullable(),
+        closed: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+export type ClientReviewWeekGuest = z.infer<typeof clientReviewWeekGuestSchema>;

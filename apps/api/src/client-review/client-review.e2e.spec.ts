@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { INestApplication } from "@nestjs/common";
@@ -74,6 +75,296 @@ describe.skipIf(!url)("client approval links", () => {
       .expect(201);
     return { itemId: item.body.id as string, brandId: brand.body.id as string };
   }
+
+  async function instagramWeek(owner: request.Agent) {
+    const brand = await owner.post("/api/brands").send({ name: "Studio" }).expect(201);
+    const channel = await owner
+      .post("/api/channels")
+      .send({ brandId: brand.body.id, platform: "instagram", name: "Studio" })
+      .expect(201);
+    async function createItem(day: string) {
+      const result = await owner
+        .post("/api/content")
+        .send({ brandId: brand.body.id, body: day, channelIds: [channel.body.id] })
+        .expect(201);
+      return { itemId: result.body.id as string, day };
+    }
+    const monday = await createItem("2027-01-04");
+    const friday = await createItem("2027-01-08");
+    return {
+      brandId: brand.body.id as string,
+      monday,
+      friday,
+      items: [friday, monday],
+      route: `/api/content/${friday.itemId}/client-review-week`,
+    };
+  }
+
+  it("uses a separate capability per day, rotates just the changed draft, and revokes the whole week", async () => {
+    const owner = await orgAgent();
+    const { items, route, monday, friday } = await instagramWeek(owner);
+    const created = await owner.post(route).send({ items, expiresInHours: 24 }).expect(201);
+    const guest = request(app.getHttpServer());
+    const base = `/api/client-review/${created.body.token}`;
+    await owner.delete(`/api/content/${friday.itemId}/client-review-link`).expect(409);
+    const week = await guest.get(`${base}/week`).expect(200);
+    expect(week.headers["cache-control"]).toContain("no-store");
+    expect(week.headers["referrer-policy"]).toBe("no-referrer");
+    expect(week.headers["x-robots-tag"]).toContain("noindex");
+    expect(week.body).toEqual({
+      expiresAt: created.body.expiresAt,
+      items: [
+        { day: monday.day, token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) },
+        { day: friday.day, token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) },
+      ],
+    });
+    const [first, second] = week.body.items;
+    const mondayUrl = `/api/client-review/${first.token}`;
+    const fridayUrl = `/api/client-review/${second.token}`;
+    await guest.get(base).expect(404);
+    await guest.get(`${mondayUrl}/week`).expect(404);
+    expect((await guest.get(mondayUrl).expect(200)).body.preview.body).toBe(monday.day);
+    expect((await guest.get(fridayUrl).expect(200)).body.preview.body).toBe(friday.day);
+    await guest.post(`${mondayUrl}/verdict`).send({ verdict: "approved" }).expect(200);
+    const mondayStatus = `/api/content/${monday.itemId}/client-review-link`;
+    expect((await owner.get(mondayStatus).expect(200)).body).toMatchObject({
+      status: "approved",
+      reviewDay: monday.day,
+    });
+    await owner.post(`/api/content/${friday.itemId}/approve`).send({}).expect(409);
+    await owner.post(`${route}/refresh`).send({}).expect(409);
+    await owner.patch(`/api/content/${friday.itemId}`).send({ body: "Edited" }).expect(200);
+    expect((await guest.get(`${base}/week`).expect(200)).body.items).toEqual([
+      first,
+      { day: friday.day, token: null },
+    ]);
+    await guest.get(fridayUrl).expect(410);
+    await owner.post(`${route}/refresh`).send({}).expect(204);
+    const refreshed = await guest.get(`${base}/week`).expect(200);
+    expect(refreshed.body.items[0]).toEqual(first);
+    expect(refreshed.body.expiresAt).toEqual(created.body.expiresAt);
+    const updatedUrl = `/api/client-review/${refreshed.body.items[1].token}`;
+    expect((await guest.get(updatedUrl).expect(200)).body.preview.body).toBe("Edited");
+    await guest.post(`${fridayUrl}/verdict`).send({ verdict: "approved" }).expect(410);
+    await guest
+      .post(`${updatedUrl}/verdict`)
+      .send({ verdict: "changes_requested", comment: "New caption" })
+      .expect(200);
+    expect((await owner.get(mondayStatus).expect(200)).body.status).toBe("approved");
+    await owner.post(`/api/content/${monday.itemId}/approve`).send({}).expect(200);
+    expect((await guest.get(`${base}/week`).expect(200)).body.items[0]).toEqual({
+      day: monday.day,
+      token: null,
+      closed: true,
+    });
+    await owner.delete(route).expect(204);
+    await guest.get(`${base}/week`).expect(410);
+    await guest.get(updatedUrl).expect(410);
+    const revoked = (await owner.get(mondayStatus).expect(200)).body;
+    expect(revoked.status).toBe("revoked");
+    expect(revoked).not.toHaveProperty("reviewDay");
+  });
+
+  it("stores only hashes and keeps the original week usable while its signing key is retained", async () => {
+    const owner = await orgAgent();
+    const { items, route, monday } = await instagramWeek(owner);
+    const created = await owner.post(route).send({ items }).expect(201);
+    const guest = request(app.getHttpServer());
+    const week = `/api/client-review/${created.body.token}/week`;
+    const initial = (await guest.get(week).expect(200)).body;
+    const { db } = await import("../db");
+    const { env } = await import("../env");
+    const links = schema.clientReviewLinks;
+    const [stored] = await db
+      .select({ parent: links.seriesHash, child: links.tokenHash })
+      .from(links)
+      .where(eq(links.contentItemId, monday.itemId));
+    expect(stored).toEqual({
+      parent: createHash("sha256").update(created.body.token).digest("hex"),
+      child: createHash("sha256").update(initial.items[0].token).digest("hex"),
+    });
+    const old = env.APP_ENCRYPTION_KEY;
+    try {
+      env.APP_ENCRYPTION_KEY = `${randomBytes(32).toString("base64")},${old}`;
+      expect((await guest.get(week).expect(200)).body).toEqual(initial);
+    } finally {
+      env.APP_ENCRYPTION_KEY = old;
+    }
+  });
+
+  it("rejects mixed brands, foreign items and existing links without starting a partial week", async () => {
+    const owner = await orgAgent();
+    const outsider = await orgAgent();
+    const { items, route, monday, friday } = await instagramWeek(owner);
+    const otherBrand = await instagramWeek(owner);
+    const otherOrg = await instagramWeek(outsider);
+    await owner
+      .post(route)
+      .send({ items: [monday, friday] })
+      .expect(400);
+    await owner
+      .post(route)
+      .send({ items: [friday, otherBrand.monday] })
+      .expect(409);
+    await owner
+      .post(route)
+      .send({ items: [friday, otherOrg.monday] })
+      .expect(404);
+    const ordinary = await draft(owner);
+    await owner
+      .post(`/api/content/${ordinary.itemId}/client-review-week`)
+      .send({ items: [{ itemId: ordinary.itemId, day: monday.day }] })
+      .expect(409);
+    const single = await owner
+      .post(`/api/content/${monday.itemId}/client-review-link`)
+      .send({})
+      .expect(201);
+    await owner.post(route).send({ items }).expect(409);
+    await request(app.getHttpServer()).get(`/api/client-review/${single.body.token}`).expect(200);
+    expect(
+      (await owner.get(`/api/content/${friday.itemId}/client-review-link`).expect(200)).body.status,
+    ).toBe("none");
+  });
+
+  it("serializes overlapping weeks in opposite order without replacing the winning link", async () => {
+    const owner = await orgAgent();
+    const { items, route, monday, friday } = await instagramWeek(owner);
+    const attempts = await Promise.all([
+      owner.post(route).send({ items }),
+      owner
+        .post(`/api/content/${monday.itemId}/client-review-week`)
+        .send({ items: [monday, friday] }),
+    ]);
+    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
+    await owner.post(`/api/content/${monday.itemId}/client-review-link`).send({}).expect(409);
+    const token = attempts.find((r) => r.status === 201)?.body.token;
+    const guest = request(app.getHttpServer());
+    const week = await guest.get(`/api/client-review/${token}/week`).expect(200);
+    expect(week.body.items).toHaveLength(2);
+    const { db } = await import("../db");
+    await db
+      .update(schema.clientReviewLinks)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.clientReviewLinks.contentItemId, friday.itemId));
+    await owner.patch(`/api/content/${friday.itemId}`).send({ body: "Changed" }).expect(200);
+    await owner.post(`${route}/refresh`).send({}).expect(410);
+  });
+
+  it("binds Stories to the saved revision and protects only the active review's rendered files", async () => {
+    const owner = await orgAgent();
+    const { route, friday, monday, brandId } = await instagramWeek(owner);
+    const photo = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: "blue" },
+    })
+      .jpeg()
+      .toBuffer();
+    const upload = await owner
+      .post(`/api/media?brandId=${brandId}`)
+      .attach("file", photo, "studio.jpg")
+      .expect(201);
+    const studio = `/api/content/${friday.itemId}/instagram-studio/stories`;
+    const shots = [
+      {
+        id: randomUUID(),
+        text: "Shop now",
+        direction: "Private notes",
+        mediaId: upload.body.id,
+        durationSeconds: 2,
+      },
+    ];
+    await owner.put(studio).send({ expectedRevision: 0, caption: "Opening", shots }).expect(200);
+    const post = (await owner.get(`/api/content/${friday.itemId}`).expect(200)).body;
+    await owner
+      .patch(`/api/content/${friday.itemId}/adaptations/${post.adaptations[0].id}`)
+      .send({ body: "Manual channel text" })
+      .expect(200);
+    const withStory = { ...friday, stories: true };
+    const before = (await readdir(mediaDir)).sort();
+    await owner
+      .post(route)
+      .send({ items: [withStory, { ...monday, stories: true }] })
+      .expect(409);
+    expect((await readdir(mediaDir)).sort()).toEqual(before);
+    const created = await owner
+      .post(route)
+      .send({ items: [withStory] })
+      .expect(201);
+    const guest = request(app.getHttpServer());
+    const week = `/api/client-review/${created.body.token}/week`;
+    const [item] = (await guest.get(week).expect(200)).body.items;
+    const base = `/api/client-review/${item.token}`;
+    const { preview } = (await guest.get(base).expect(200)).body;
+    expect(preview.body).toBe(friday.day);
+    expect(preview.channels).toEqual([
+      {
+        name: "Studio",
+        platform: "instagram",
+        body: "Manual channel text",
+        instagram: {
+          caption: "Opening",
+          format: "stories",
+          assets: [{ url: `${base}/instagram/0/0`, mimeType: "image/jpeg" }],
+        },
+      },
+    ]);
+    expect(JSON.stringify(preview)).not.toContain("Private notes");
+    expect(JSON.stringify(preview)).not.toContain(upload.body.id);
+    const asset = preview.channels[0].instagram.assets[0];
+    const file = await guest.get(asset.url).expect(200);
+    expect(await sharp(file.body).metadata()).toMatchObject({ width: 720, height: 1280 });
+    const { db } = await import("../db");
+    const [row] = await db
+      .select({ story: schema.clientReviewLinks.storyReview })
+      .from(schema.clientReviewLinks)
+      .where(eq(schema.clientReviewLinks.contentItemId, friday.itemId));
+    const rendered = row?.story?.assets[0]?.mediaId;
+    if (!rendered) throw new Error("Missing rendered Story");
+    await owner.delete(`/api/media/${rendered.toUpperCase()}`).expect(409);
+    await guest.post(`${base}/verdict`).send({ verdict: "approved" }).expect(200);
+    await owner
+      .put(studio)
+      .send({ expectedRevision: 1, caption: "Later opening", shots })
+      .expect(200);
+    expect(
+      (await owner.get(`/api/content/${friday.itemId}/client-review-link`).expect(200)).body.status,
+    ).toBe("stale");
+    const blocked = await owner.post(`/api/content/${friday.itemId}/approve`).send({}).expect(409);
+    expect(blocked.body.code).toBe("client_review_required");
+    expect((await guest.get(week).expect(200)).body.items).toEqual([
+      { day: friday.day, token: null },
+    ]);
+    await guest.get(asset.url).expect(410);
+    await owner.post(`${route}/refresh`).send({}).expect(204);
+    const [updated] = (await guest.get(week).expect(200)).body.items;
+    const revised = await guest.get(`/api/client-review/${updated.token}`).expect(200);
+    expect(revised.body.status).toBe("pending");
+    expect(revised.body.preview.channels[0].body).toBe("Manual channel text");
+    expect(revised.body.preview.channels[0].instagram.caption).toBe("Later opening");
+    await owner.delete(`/api/media/${rendered}`).expect(204);
+    await guest.get(revised.body.preview.channels[0].instagram.assets[0].url).expect(200);
+  });
+
+  it("allows an admin to manage a week and refuses a regular workspace member", async () => {
+    const owner = await orgAgent();
+    const { route, items, brandId } = await instagramWeek(owner);
+    const { db } = await import("../db");
+    const [brand] = await db
+      .select({ orgId: schema.brands.orgId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, brandId));
+    if (!brand) throw new Error("Missing test brand");
+    const role = (role: string) =>
+      db.update(schema.member).set({ role }).where(eq(schema.member.organizationId, brand.orgId));
+    await role("member");
+    await owner.post(route).send({ items }).expect(403);
+    await role("admin");
+    await owner.post(route).send({ items }).expect(201);
+    await role("member");
+    await owner.post(`${route}/refresh`).send({}).expect(403);
+    await owner.delete(route).expect(403);
+    await role("admin");
+    await owner.delete(route).expect(204);
+  });
 
   it("requires the guest decision before internal approval and keeps it final", async () => {
     const owner = await orgAgent();

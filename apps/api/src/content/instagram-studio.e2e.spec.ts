@@ -160,6 +160,22 @@ describe.skipIf(!url)("Instagram Studio versioned storyboards", () => {
     expect(await readFile(path.join(mediaDirectory, `${manifest.assets[1].mediaId}.jpg`))).toEqual(
       images[1],
     );
+    const reviewPath = `/api/content/${itemId}/client-review-link`;
+    const guest = request(app.getHttpServer());
+    const invite = await client.post(reviewPath).send({}).expect(201);
+    const review = `/api/client-review/${invite.body.token}`;
+    const preview = (await guest.get(review).expect(200)).body.preview;
+    const sharedChannel = preview.channels.find(
+      (c: { platform: string }) => c.platform === "instagram_native",
+    );
+    expect(sharedChannel.instagram.format).toBe("carousel");
+    expect(JSON.stringify(preview)).not.toContain(manifest.assets[0].mediaId);
+    for (const [index, asset] of sharedChannel.instagram.assets.entries()) {
+      const response = await guest.get(asset.url).expect(200);
+      expect(response.headers["cache-control"]).toContain("no-store");
+      expect(response.body).toEqual(images[index]);
+    }
+    await guest.get(sharedChannel.instagram.assets[0].url.replace(/0$/, "9")).expect(404);
     await submitCarousel().expect(409);
     const image = await photo(orgId, brandId);
     const expected = {
@@ -199,6 +215,24 @@ describe.skipIf(!url)("Instagram Studio versioned storyboards", () => {
       path.join(mediaDirectory, `${r.instagramPublication.assets[0].mediaId}.mp4`),
     );
     expect(bytes.toString("ascii", 4, 8)).toBe("ftyp");
+    await guest.get(sharedChannel.instagram.assets[0].url).expect(410);
+    const replacement = await client.post(reviewPath).send({}).expect(201);
+    const newReview = `/api/client-review/${replacement.body.token}`;
+    const updated = (await guest.get(newReview).expect(200)).body.preview;
+    const video = updated.channels.find(
+      (c: { platform: string }) => c.platform === "instagram_native",
+    ).instagram;
+    expect(video.format).toBe("reel");
+    const clip = await guest.get(video.assets[0].url).set("Range", "bytes=4-7").expect(206);
+    expect(clip.headers["content-range"]).toBe(`bytes 4-7/${bytes.length}`);
+    await guest.get(video.assets[0].url).set("Range", "bytes=999999999-").expect(416);
+    await client
+      .put(`${uri}/reel`)
+      .send({ ...reel, caption: "Edited", expectedRevision: 2 })
+      .expect(200);
+    await guest.get(video.assets[0].url).expect(410);
+    await guest.post(`${newReview}/verdict`).send({ verdict: "approved" }).expect(410);
+    await client.post(reviewPath).send({}).expect(409);
     const [saved] = await db
       .select()
       .from(schema.adaptations)

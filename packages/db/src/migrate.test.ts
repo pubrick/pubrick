@@ -599,6 +599,7 @@ const NON_ENUM_CHECKS = [
   "content_items_archive_pair_check",
   // Guest approval capabilities are new after the historical seed. Their
   // format and verdict relationship are exercised by client-review e2e tests.
+  "client_review_links_series_pair_check",
   "client_review_links_token_hash_check",
   "client_review_links_snapshot_hash_check",
   "client_review_links_verdict_check",

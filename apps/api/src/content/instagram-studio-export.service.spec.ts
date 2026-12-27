@@ -109,3 +109,23 @@ it("returns the one-based shot number when on-screen text does not fit", async (
   });
   expect(download).not.toHaveBeenCalled();
 });
+
+it("passes only finished Story frames to review, excluding private directions and export sidecars", async () => {
+  vi.mocked(exportInstagramStudio).mockImplementationOnce(async ({ format }, directory) => {
+    if (format !== "stories") throw new Error("Wrong format");
+    await writeFile(path.join(directory, "01.jpg"), "Finished portrait");
+    await writeFile(path.join(directory, "caption.txt"), "");
+  });
+  const frames: string[] = [];
+  const snapshot = await service.renderStories(
+    "org",
+    "post",
+    1,
+    new AbortController().signal,
+    async (kind, bytes) => {
+      frames.push(`${kind}:${bytes.toString()}`);
+    },
+  );
+  expect(frames).toEqual(["image:Finished portrait"]);
+  expect(snapshot).toEqual({ brandId: project.brandId, caption: "" });
+});
