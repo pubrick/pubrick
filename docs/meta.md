@@ -25,7 +25,7 @@ Instagram captions allow up to 2200 characters, 30 hashtag markers and 20 mentio
 
 For a single photo, use the post’s cover and ordinary channel approval. To switch a prepared carousel or Reel back to that flow, choose **Use single photo instead**, then review the cover and caption. For a manual Instagram destination, [download a carousel](examples/instagram-carousel/README.md) or [transfer a Reel or Stories](instagram-studio.md).
 
-Workspace editors can review the prepared formats in the content editor and authenticated batch review. Guest links for these formats are a later roadmap milestone. If an earlier guest link exists on the post, its previous decision becomes stale after preparation. The workspace owner can revoke the link before continuing with internal approval.
+Workspace editors can review the prepared formats in the content editor and authenticated batch review. Clients can inspect the same rendered carousel or Reel through a [single post or weekly review link](client-review.md). Preparing a new version invalidates the previous decision for that post. Update it in the week or issue a new single-post link before requesting approval again.
 
 ## Configure a server
 

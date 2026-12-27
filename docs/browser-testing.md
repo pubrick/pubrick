@@ -11,6 +11,11 @@ Install Node.js 22.12 or newer, the pinned pnpm version, Docker, and FFmpeg with
 ffprobe and H.264/AAC support. Allow disk space for Chromium and a production build.
 The [Instagram studio journey](instagram-studio.md) creates three short clips,
 exports a portrait Reel and checks the order of a mixed photo/video Story.
+The [Instagram review scenarios](../scripts/e2e/instagram-native-journey.spec.ts)
+use a synthetic professional account and stop before sending anything to Meta.
+The weekly scenario opens a second browser context at 390 × 844, approves a
+Reel and a Story sequence, requests a change to slide two and reopens the same
+link after the editor replaces the carousel. Only the carousel needs a decision.
 Run from a clean, committed working tree. The maintained browser runners resolve and
 validate Git HEAD before creating temporary resources, use the same reviewed
 PostgreSQL digest as CI, and recheck the unchanged source before reporting success.

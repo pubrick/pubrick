@@ -20,3 +20,7 @@ For a connected professional account, [prepare the saved Reel for approval and d
 ## Running the exporter
 
 The API renders on the self-hosted server using FFmpeg and ffprobe. The API Docker image includes both tools and fonts. When running the API directly, install FFmpeg with H.264 and AAC encoding support and an appropriate font for your content language. Allow at least three minutes for the export request in any reverse proxy in front of Pubrick. The API limits simultaneous rendering and uses temporary disk space. Saved projects and source media are part of the ordinary database and media backup.
+
+## Client review
+
+To collect feedback before handoff, [share an Instagram week](client-review.md#review-an-instagram-week). A prepared Reel uses the finished video. For a manual Story sequence, choose **Include Stories** to share the rendered frames and caption. Saving a new version requires a fresh decision on that post.

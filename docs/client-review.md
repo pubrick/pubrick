@@ -13,6 +13,19 @@ see the decision and comment on the draft page; the editor can refresh that
 status after the client responds. Only a workspace member can take the final
 publication action.
 
+## Review an Instagram week
+
+1. Save each post and its channel versions. For a carousel or Reel, [prepare the media for approval](meta.md#prepare-and-publish-from-the-editor) on a connected Instagram destination. For Stories, save a [Story project](instagram-studio.md) on a post with a manual Instagram destination.
+2. As a workspace owner or admin, select one to ten unsent Instagram posts from the same brand in **Content**. Open **Instagram week**, choose a week and assign a day to each post. Several posts can share a day. The calendar uses Monday through Sunday and shows only posts loaded in the queue. Scheduled times use your browser’s time zone.
+3. Choose **Include Stories** for each sequence you want to share. Pubrick renders the saved frames in order and stores the resulting JPEG and MP4 files against the workspace media allowance. Guests see the Story caption and the manual post text separately. Production notes stay private.
+4. Check **all saved channel versions** before sharing, including destinations outside Instagram. Choose **Create week link** and copy the private URL immediately. A reservation holds a day for review only. **Scheduled** means a delivery time has been set separately. **Manual handoff** still requires someone to post in Instagram.
+5. The client opens the link on a phone or desktop and reviews each post separately. They can select a numbered slide or frame to include its number in a comment. A request for changes needs a comment. Each guest decision applies to the whole post.
+6. To revise one post, save the changes and prepare any changed carousel or Reel again. Choose **Update in week** in the post editor. The client can reopen the same URL. Earlier approvals on the other posts remain in place. The original expiry still applies.
+
+A post can belong to only one active review. **Revoke week link** closes access to the entire week, including its media. To start over after expiry, revoke the existing review before sharing again. Rendered Story files can be removed from the media library when the link expires or is revoked.
+
+For self-hosters rotating `APP_ENCRYPTION_KEY`, keep previous keys in the key ring until outstanding week links expire. Pubrick uses the key ring to recover the individual post links from the week invitation. The database stores hashes of the links.
+
 ## Scope and lifecycle
 
 - The link is a random bearer capability. Pubrick stores its hash, not the
@@ -20,7 +33,7 @@ publication action.
   owner or admin, and can be replaced with a new link.
 - Approval applies to the exact saved master, channel texts, channel selection,
   cover/video and inline illustrations shown to the guest. A change to that
-  material closes the link and calls for a new review. Inline image bytes are
+  material closes that version and calls for a new review. Inline image bytes are
   served only through the same live review capability; other workspace media
   cannot be retrieved through it. The workspace editor must still resolve
   image placements marked for review before internal approval. Local unsaved
