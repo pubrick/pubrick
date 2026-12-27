@@ -5,6 +5,7 @@ import {
   type VerifyResult,
 } from "@pubrick/integrations";
 import {
+  INSTAGRAM_INSIGHTS_SCOPE,
   META_CONNECTION_PROVIDERS,
   type MetaAuthorizationStart,
   type MetaConnectionProvider,
@@ -14,7 +15,11 @@ import { badRequest, conflict } from "../api-error";
 import { env, metaApplications } from "../env";
 import { MetaAccountClient, type MetaAccountConnection } from "./meta-account-client";
 import { MetaConnectionsRepository, validateMetaConnection } from "./meta-connections.repository";
-import { MetaOAuthClient, MetaOAuthClientError } from "./meta-oauth-client";
+import {
+  INSTAGRAM_INSIGHTS_MARKER,
+  MetaOAuthClient,
+  MetaOAuthClientError,
+} from "./meta-oauth-client";
 import { type MetaRuntimeConfiguration, metaRuntimeConfiguration } from "./meta-runtime-config";
 
 @Injectable()
@@ -142,7 +147,7 @@ export class MetaConnectionsService {
       intent.provider,
       runtime.application,
       env.META_GRAPH_API_VERSION,
-    ).begin(runtime.redirectUri);
+    ).begin(runtime.redirectUri, intent.requestInsights);
     await this.connections.start(orgId, intent, authorization, runtime);
     return metaAuthorizationStartedSchema.parse({
       provider: intent.provider,
@@ -175,6 +180,17 @@ export class MetaConnectionsService {
       if (provider === "facebook_page")
         throw badRequest("meta_authorization_failed", "Choose a Facebook Page before connecting");
       const connection = await this.verify(runtime, result, [code.accessToken]);
+      // Meta can return previously granted permissions. Restrict a publishing-only
+      // request to its intended use, even after an earlier Insights connection.
+      if (
+        provider === "instagram_native" &&
+        !(state.length > 43 && state.startsWith(INSTAGRAM_INSIGHTS_MARKER))
+      ) {
+        connection.credentials.scopes = (connection.credentials.scopes ?? "")
+          .split(/\s+/)
+          .filter((scope) => scope !== INSTAGRAM_INSIGHTS_SCOPE)
+          .join(" ");
+      }
       // Read current server lineage again after all network awaits. Persisted app/callback must still agree.
       return await this.connections.finish(orgId, request.id, this.runtime(provider), connection);
     } catch (error) {

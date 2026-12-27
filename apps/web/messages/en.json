@@ -3616,6 +3616,14 @@
     "read": "Read"
   },
   "MetaConnections": {
+    "insights": "Instagram insights",
+    "requestInsights": "Request access to post metrics",
+    "insightsHint": "Instagram will ask for permission when you connect. Automatic updates are a separate option.",
+    "insightsGranted": "Insights permission granted",
+    "publishingOnly": "Publishing only",
+    "autoMetricsEnable": "Enable automatic Instagram metrics",
+    "autoMetricsDisable": "Disable automatic Instagram metrics",
+    "autoMetricsHint": "Check recent Instagram posts hourly. After a successful read, refresh each post at most once per day.",
     "states": {
       "connected": "Connected",
       "disconnected": "Disconnected",

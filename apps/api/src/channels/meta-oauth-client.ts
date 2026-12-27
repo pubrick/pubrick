@@ -1,4 +1,5 @@
 import {
+  INSTAGRAM_INSIGHTS_SCOPE,
   META_CONNECTION_PROVIDERS,
   META_GRAPH_API_VERSION,
   type MetaApplicationCredentials,
@@ -10,6 +11,9 @@ import { guardedFetch, readBodyAsText } from "guarded-fetch";
 import * as oauth from "oauth4webapi";
 import { z } from "zod";
 
+// Only trust the marker after matching the complete one-use state hash in the repository.
+// Its length distinguishes it from every unmarked 43-character oauth4webapi nonce.
+export const INSTAGRAM_INSIGHTS_MARKER = "ig_insights_";
 export const META_OAUTH_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 256_000;
 const tokenValue = z
@@ -122,14 +126,17 @@ export class MetaOAuthClient {
     }
   }
 
-  begin(redirectUri: string): { state: string; authorizationUrl: string } {
-    const state = oauth.generateRandomState();
+  begin(redirectUri: string, requestInsights = false): { state: string; authorizationUrl: string } {
+    const insights = this.provider === "instagram_native" && requestInsights;
+    const state = (insights ? INSTAGRAM_INSIGHTS_MARKER : "") + oauth.generateRandomState();
     const url = new URL(this.server.authorization_endpoint as string);
     url.search = new URLSearchParams({
       client_id: this.application.clientId,
       redirect_uri: canonicalCallback(redirectUri),
       response_type: "code",
-      scope: this.requestedScopes,
+      scope: insights
+        ? `${this.requestedScopes},${INSTAGRAM_INSIGHTS_SCOPE}`
+        : this.requestedScopes,
       state,
     }).toString();
     return { state, authorizationUrl: url.href };

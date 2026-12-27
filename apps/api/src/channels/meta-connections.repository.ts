@@ -12,6 +12,7 @@ import {
 import {
   decryptJson,
   encryptJson,
+  hasInstagramInsightsScope,
   isOrganizationManager,
   META_AUTHORIZATION_TTL_SECONDS,
   META_MAX_AUTHORIZATION_REQUESTS,
@@ -552,6 +553,10 @@ export class MetaConnectionsRepository {
             connectionApplicationId: runtime.application.clientId,
             connectionAccount: connection.account,
             connectionScopes: connection.credentials.scopes,
+            ...(runtime.provider === "instagram_native" &&
+              !hasInstagramInsightsScope(connection.credentials.scopes) && {
+                metricsAutoRefresh: false,
+              }),
             connectionExpiresAt: expiresAt,
             connectionConnectedAt: now,
             connectionDisconnectedAt: null,
@@ -633,6 +638,7 @@ export class MetaConnectionsRepository {
         .update(schema.channels)
         .set({
           credentialsEncrypted: null,
+          metricsAutoRefresh: false,
           connectionGeneration: sql`${schema.channels.connectionGeneration} + 1`,
           connectionDisconnectedAt: await this.clock(tx),
           healthOk: null,

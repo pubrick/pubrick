@@ -3616,6 +3616,14 @@
     "read": "Lida"
   },
   "MetaConnections": {
+    "insights": "Estatísticas do Instagram",
+    "requestInsights": "Solicitar acesso às métricas das publicações",
+    "insightsHint": "O Instagram solicitará permissão ao conectar a conta. As atualizações automáticas são ativadas separadamente.",
+    "insightsGranted": "Permissão para estatísticas concedida",
+    "publishingOnly": "Apenas publicação",
+    "autoMetricsEnable": "Ativar métricas automáticas do Instagram",
+    "autoMetricsDisable": "Desativar métricas automáticas do Instagram",
+    "autoMetricsHint": "Verifica publicações recentes do Instagram a cada hora. Após uma leitura bem-sucedida, cada publicação é atualizada no máximo uma vez por dia.",
     "states": {
       "connected": "Conectado",
       "disconnected": "Desconectado",

@@ -8,14 +8,25 @@ export const META_AUTHORIZATION_TTL_SECONDS = 10 * 60;
 export const META_MAX_AUTHORIZATION_REQUESTS = 100;
 export const META_MAX_DISCOVERED_PAGES = 50;
 
+export const INSTAGRAM_INSIGHTS_SCOPE = "instagram_business_manage_insights";
+
+/** Stored OAuth grants are space-delimited. A recorded grant can still be revoked at Meta. */
+export function hasInstagramInsightsScope(scopes: string | null | undefined): boolean {
+  return scopes?.split(/\s+/).includes(INSTAGRAM_INSIGHTS_SCOPE) ?? false;
+}
+
 export const metaAuthorizationStartSchema = z
   .strictObject({
     provider: z.enum(META_CONNECTION_PROVIDERS),
     brandId: z.uuid(),
     name: z.string().trim().min(1).max(200),
     locale: z.enum(["en", "es", "ru", "pt"]),
+    requestInsights: z.boolean().optional(),
     channelId: z.uuid().optional(),
     expectedGeneration: z.number().int().nonnegative().max(2_147_483_646).optional(),
+  })
+  .refine((value) => value.requestInsights === undefined || value.provider === "instagram_native", {
+    message: "Only Instagram Login supports the optional insights permission",
   })
   .refine((value) => (value.channelId === undefined) === (value.expectedGeneration === undefined), {
     message: "A reconnect needs both the saved channel and its credential generation",

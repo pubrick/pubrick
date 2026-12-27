@@ -3616,6 +3616,14 @@
     "read": "Прочитано"
   },
   "MetaConnections": {
+    "insights": "Статистика Instagram",
+    "requestInsights": "Запросить доступ к статистике публикаций",
+    "insightsHint": "Instagram запросит разрешение при подключении. Автообновление включается отдельно.",
+    "insightsGranted": "Доступ к статистике предоставлен",
+    "publishingOnly": "Только публикация",
+    "autoMetricsEnable": "Включить автоматический сбор статистики Instagram",
+    "autoMetricsDisable": "Выключить автоматический сбор статистики Instagram",
+    "autoMetricsHint": "Проверяем недавние публикации Instagram каждый час. После успешной проверки обновляем статистику каждой публикации не чаще раза в сутки.",
     "states": {
       "connected": "Подключён",
       "disconnected": "Отключён",
