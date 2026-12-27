@@ -385,6 +385,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
   const handledIntent = useRef<string | null>(null);
   const [showMedia, setShowMedia] = useState(false);
   const [mediaVersion, setMediaVersion] = useState(0);
+  const [instagramRevision, setInstagramRevision] = useState(0);
   const [channelsFailed, setChannelsFailed] = useState(false);
   const [bodyDraft, setBodyDraft] = useState("");
   const [bodySaveBusy, setBodySaveBusy] = useState(false);
@@ -2368,6 +2369,12 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
       },
     ];
   });
+  async function instagramProjectSaved() {
+    // Saving a Story changes its review snapshot without changing the master.
+    setInstagramRevision((version) => version + 1);
+    if (nativeDestinations.length) await reload();
+  }
+
   async function preparedInstagram(adaptationId: string, caption: string | null) {
     const current = nativeDestinations.find((d) => d.id === adaptationId);
     if (current) {
@@ -2832,7 +2839,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             contentId={item.id}
             destinations={nativeDestinations}
             onPrepared={preparedInstagram}
-            onSaved={nativeDestinations.length ? reload : undefined}
+            onSaved={instagramProjectSaved}
             brandId={item.brandId}
             title={item.title}
             body={item.body}
@@ -2842,7 +2849,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             contentId={item.id}
             destinations={nativeDestinations}
             onPrepared={preparedInstagram}
-            onSaved={nativeDestinations.length ? reload : undefined}
+            onSaved={instagramProjectSaved}
             brandId={item.brandId}
             title={item.title}
             body={item.body}
@@ -3279,12 +3286,10 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
       <ClientReviewLink
         itemId={id}
-        canCreate={
-          ["draft", "rejected", "failed"].includes(item.status) &&
-          !item.adaptations.some((a) => a.instagramPublication)
-        }
+        canCreate={["draft", "rejected", "failed"].includes(item.status)}
         editsPending={approvalEditsPending}
         revision={JSON.stringify([
+          instagramRevision,
           item.updatedAt,
           item.coverMediaId,
           item.videoMediaId,
@@ -3292,6 +3297,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             adaptation.id,
             adaptation.body,
             adaptation.instagramPublication,
+            adaptation.instagramProjectRevision,
           ]),
         ])}
       />

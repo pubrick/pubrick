@@ -1,8 +1,9 @@
+import { clientReviewWeekCreateSchema } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, apiPage } from "@/lib/api";
 import { signedInOrganization, signedInSession } from "@/test/auth-client.stub";
-import { render, screen, waitFor } from "@/test/render";
+import { fireEvent, render, screen, waitFor } from "@/test/render";
 import en from "../../../../messages/en.json";
 import ContentQueuePage from "./page";
 
@@ -109,5 +110,104 @@ describe("loaded one-brand batch selection", () => {
     render(<ContentQueuePage />);
     await screen.findByRole("link", { name: "First" });
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("Instagram week selection", () => {
+  beforeEach(() => {
+    signedInOrganization("Studio", "owner");
+    mockApi.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/channels")
+        return [
+          { id: "native", name: "Studio", platform: "instagram_native", brandId: one },
+          { id: "manual", name: "Art", platform: "instagram", brandId: one },
+          { id: "other", name: "Other", platform: "instagram", brandId: two },
+        ];
+      if (path.startsWith("/api/brands/")) return { name: "Pottery" };
+      if (path === `/api/content/${one}/client-review-week` && init?.method === "POST")
+        return { status: "pending", token: "private-week", expiresAt: "2026-09-25T10:00:00Z" };
+      return [];
+    });
+    const native = {
+      ...item(one).adaptations[0],
+      channelId: "native",
+      instagramFormat: "carousel",
+    };
+    const manual = { ...item(two).adaptations[0], channelId: "manual" };
+    mockPage.mockResolvedValue({
+      rows: [
+        { ...item(one), title: "Vase", adaptations: [native] },
+        { ...item(two), title: "Clay", hasSavedStories: true, adaptations: [manual] },
+        { ...item("Out", two), adaptations: [{ ...manual, channelId: "other" }] },
+        {
+          ...item("Ready"),
+          status: "approved",
+          reviewDay: "2026-09-22",
+          reviewStories: true,
+          adaptations: [{ ...manual, status: "manual_ready", deliveryOutcome: "manual_ready" }],
+        },
+        {
+          ...item("Queued"),
+          status: "approved",
+          adaptations: [
+            {
+              ...native,
+              status: "scheduled",
+              deliveryOutcome: "scheduled",
+              scheduledAt: "2026-09-24T11:00:00Z",
+            },
+          ],
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+  it("reserves selected dates and optional saved Stories, without queueing manual posts for delivery", async () => {
+    const user = userEvent.setup();
+    render(<ContentQueuePage />);
+    await user.click(await screen.findByRole("checkbox", { name: "Select Vase" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Clay" }));
+    expect(screen.getByRole("checkbox", { name: "Select Out" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: en.BatchReview.review })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Instagram week" }));
+    fireEvent.change(screen.getByLabelText("Week of"), { target: { value: "2026-09-23" } });
+    expect(screen.getByText("Reserved")).toBeVisible();
+    expect(screen.getByText("Manual handoff")).toBeVisible();
+    expect(screen.getByText("Art · Stories")).toBeVisible();
+    expect(
+      screen
+        .getByRole("region", { name: "Instagram week" })
+        .querySelector('time[datetime="2026-09-24T11:00:00Z"]'),
+    ).toBeVisible();
+    const day = screen.getByRole("combobox", { name: "Review day · Vase" });
+    expect(day.querySelectorAll("option")).toHaveLength(7);
+    await user.selectOptions(day, "2026-09-27");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Review day · Clay" }),
+      "2026-09-22",
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Include Stories · Clay" }));
+    expect(screen.queryByRole("checkbox", { name: "Include Stories · Vase" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Create week link" }));
+    expect(await screen.findByTestId("client-review-link")).toHaveTextContent(
+      "/en/review/private-week?week=1",
+    );
+    const writes = mockApi.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(writes).toHaveLength(1);
+    const body = JSON.parse(String(writes[0]?.[1]?.body));
+    expect(body.items).toEqual([
+      { itemId: one, day: "2026-09-27" },
+      { itemId: two, day: "2026-09-22", stories: true },
+    ]);
+    expect(clientReviewWeekCreateSchema.parse(body)).toEqual({ ...body, expiresInHours: 72 });
+  });
+  it("does not grant link creation to an editor who may approve native posts", async () => {
+    signedInOrganization("Studio", "editor");
+    const user = userEvent.setup();
+    render(<ContentQueuePage />);
+    await user.click(await screen.findByRole("checkbox", { name: "Select Vase" }));
+    expect(screen.queryByRole("checkbox", { name: "Select Clay" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Instagram week" }));
+    expect(screen.queryByRole("button", { name: "Create week link" })).toBeNull();
   });
 });

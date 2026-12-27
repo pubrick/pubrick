@@ -6435,3 +6435,77 @@ describe("saved master reuse entry", () => {
     expect(routerMock.replace).not.toHaveBeenCalled();
   });
 });
+
+it("offers client review for a prepared Instagram Reel", async () => {
+  const adapted = {
+    ...makeAdaptation(),
+    instagramPublication: {
+      format: "reel",
+      revision: 1,
+      assets: [
+        {
+          mediaId: "video",
+          mimeType: "video/mp4",
+          width: 720,
+          height: 1280,
+          byteSize: 2400,
+          sha256: "f".repeat(64),
+        },
+      ],
+    },
+    instagramProjectRevision: 1,
+  };
+  installBaseHandlers({ current: makeItem({ adaptations: [adapted] }) }, [], undefined, [
+    { ...channel, platform: "instagram_native" },
+  ]);
+  await renderAsync(<ContentItemPage params={Promise.resolve({ id: "c1" })} />);
+  expect(await screen.findByRole("button", { name: en.ClientReviewLink.create })).toBeEnabled();
+});
+
+it("reloads client review after a manual Story save even when the master timestamp stays the same", async () => {
+  let saved = false;
+  const story = {
+    caption: "Studio",
+    revision: 1,
+    shots: [
+      {
+        id: "53000000-0000-4000-8000-000000000001",
+        text: "Old",
+        direction: "",
+        mediaId: null,
+        durationSeconds: 5,
+      },
+    ],
+  };
+  installBaseHandlers(
+    { current: makeItem({ adaptations: [makeAdaptation()] }) },
+    [],
+    (path, method, init) => {
+      if (path === "/api/content/c1/client-review-link")
+        return {
+          status: saved ? "stale" : "approved",
+          comment: null,
+          reviewDay: "2026-09-22",
+          expiresAt: "2099-12-25T10:00:00Z",
+          reviewedAt: null,
+        };
+      if (path === "/api/media?brandId=b1") return [];
+      if (path === "/api/content/c1/instagram-studio/stories") {
+        if (method === "PUT") {
+          saved = true;
+          return { ...JSON.parse(String(init?.body)), revision: 2 };
+        }
+        return story;
+      }
+    },
+    [{ ...channel, platform: "instagram" }],
+  );
+  await renderAsync(<ContentItemPage params={Promise.resolve({ id: "c1" })} />);
+  await screen.findByText("Client approved this exact draft");
+  const studio = within(screen.getByRole("region", { name: en.InstagramStudio.title }));
+  fireEvent.click(studio.getByRole("button", { name: "Stories" }));
+  fireEvent.change(await studio.findByLabelText("On-screen text"), { target: { value: "New" } });
+  fireEvent.click(studio.getByRole("button", { name: "Save" }));
+  await studio.findByText("Saved");
+  expect(await screen.findByRole("button", { name: "Update in week" })).toBeEnabled();
+});

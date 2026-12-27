@@ -25,6 +25,7 @@ const nextConfig: NextConfig = {
     // The dynamic Next handlers stream large renders beyond the standard rewrite timeout.
     // Keep ordinary API paths ahead of the locale page catch-all.
     const streamingRoutes = [
+      "content/[^/]+/client-review-week(?:/refresh)?",
       "content/[^/]+/adaptations/[^/]+/instagram/(?:carousel|reel)",
       "content/[^/]+/instagram-studio/(?:reel|stories)/export",
     ].join("|");

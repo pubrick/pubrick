@@ -86,3 +86,48 @@ describe("client review link control", () => {
     expect(screen.queryByRole("button", { name: "Create review link" })).not.toBeInTheDocument();
   });
 });
+
+it("updates just the stale draft in place and explicitly revokes the whole week", async () => {
+  const user = userEvent.setup();
+  const status = {
+    ...none,
+    status: "stale",
+    expiresAt: "2030-09-25T10:00:00Z",
+    reviewDay: "2026-09-23",
+  };
+  mockApi.mockResolvedValueOnce(status).mockResolvedValue({ ...status, status: "pending" });
+  const view = render(<ClientReviewLink itemId="c1" revision="v1" canCreate editsPending />);
+  const update = await screen.findByRole("button", { name: "Update in week" });
+  expect(update).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Create a new link" })).toBeNull();
+  expect(screen.getByRole("link", { name: /Instagram week/ })).toHaveAttribute(
+    "href",
+    "/en/content?week=2026-09-23",
+  );
+  view.rerender(<ClientReviewLink itemId="c1" revision="v1" canCreate />);
+  await user.click(update);
+  expect(mockApiVoid).toHaveBeenCalledWith("/api/content/c1/client-review-week/refresh", {
+    method: "POST",
+    body: "{}",
+  });
+  expect(await screen.findByText(/Waiting for client response/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Update in week" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Revoke week link" }));
+  expect(mockApiVoid).toHaveBeenCalledWith("/api/content/c1/client-review-week", {
+    method: "DELETE",
+  });
+  expect(await screen.findByText("Review link revoked")).toBeVisible();
+});
+
+it("offers only revocation when a changed week has already expired", async () => {
+  mockApi.mockResolvedValue({
+    ...none,
+    status: "stale",
+    reviewDay: "2020-04-06",
+    expiresAt: "2020-04-01T10:00:00Z",
+  });
+  render(<ClientReviewLink itemId="c1" revision="v2" canCreate />);
+  expect(await screen.findByRole("button", { name: "Revoke week link" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Update in week" })).toBeNull();
+  expect(screen.getByText("Review link expired")).toBeVisible();
+});
