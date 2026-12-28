@@ -32,7 +32,7 @@ import {
   LinkedInDestination,
 } from "@/components/linkedin-connection";
 import {
-  InstagramInsightsChoice,
+  InstagramPermissions,
   MetaConnectionActions,
   MetaConnectionSummary,
 } from "@/components/meta-connection";
@@ -204,6 +204,8 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
   const [linkedinConfigurationError, setLinkedinConfigurationError] = useState<string | null>(null);
   const [linkedinConfigurationRetry, setLinkedinConfigurationRetry] = useState(0);
   const [insightsBrandId, setInsightsBrandId] = useState<string | null>(null);
+  const [commentsBrandId, setCommentsBrandId] = useState<string | null>(null);
+  const requestComments = platform === "instagram_native" && commentsBrandId === id;
   const requestInsights = platform === "instagram_native" && insightsBrandId === id;
   const [metaConfiguration, setMetaConfiguration] = useState<{
     brandId: string;
@@ -416,6 +418,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
       if (isMetaConnectionProvider(platform)) {
         const body = metaAuthorizationStartSchema.parse({
           provider: platform,
+          ...(requestComments && { requestComments }),
           ...(requestInsights && { requestInsights }),
           brandId: id,
           name,
@@ -1142,6 +1145,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                   setPlatform(e.target.value as PlatformId);
                   setLinkedinPage(null);
                   setInsightsBrandId(null);
+                  setCommentsBrandId(null);
                   // Drop the previous platform's values: leftover keys would be
                   // submitted and encrypted alongside (or instead of) the ones
                   // this platform needs.
@@ -1272,8 +1276,10 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
               </div>
             )}
             {platform === "instagram_native" && canManageAccess && metaAvailable && (
-              <InstagramInsightsChoice
+              <InstagramPermissions
                 checked={requestInsights}
+                comments={requestComments}
+                onComments={(enabled) => setCommentsBrandId(enabled ? id : null)}
                 disabled={busy}
                 onChange={(enabled) => setInsightsBrandId(enabled ? id : null)}
               />

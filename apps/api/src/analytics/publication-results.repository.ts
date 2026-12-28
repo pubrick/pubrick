@@ -29,6 +29,7 @@ import { z } from "zod";
 import { badRequest, notFound } from "../api-error";
 import { db } from "../db";
 import { linkedinApplication, metaApplications } from "../env";
+import { commentsGrant } from "../inbox/instagram-inbox.repository";
 
 const cursorSchema = z.strictObject({
   version: z.literal(1),
@@ -171,6 +172,10 @@ async function postRows(
     .select({
       id: p.id,
       instagramFormat: instagramReceiptSql(),
+      commentAccess: commentsGrant(),
+      conversationId: sql<string | null>`(select d.id from inbox_conversations d
+      where d.org_id=${p.orgId} and d.brand_id=${c.brandId} and d.publication_id=${p.id}
+       and d.instagram_target=${c.connectionTarget} and d.instagram_media_id=${p.externalId})`,
       linkedinPage: linkedinPageSql(),
       linkedinReceipt: linkedinReceiptSql(),
       grant: sql<boolean>`(${instagramGrantSql(metaApplications.instagram_native?.clientId)} or ${linkedinGrantSql(Boolean(linkedinApplication))})`,
@@ -250,6 +255,9 @@ function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): Pub
     id: row.id,
     ...(row.linkedinPage && { linkedinPage: true }),
     ...(row.instagramFormat ? { instagramFormat: row.instagramFormat } : {}),
+    ...(row.instagramFormat && row.channelId
+      ? { instagramComments: { canCollect: row.commentAccess, conversationId: row.conversationId } }
+      : {}),
     ...(row.sourceId ? { sourceId: row.sourceId } : {}),
     ...(insightsAccess ? { insightsAccess } : {}),
     contentItemId: row.contentItemId,

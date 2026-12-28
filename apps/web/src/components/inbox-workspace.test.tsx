@@ -89,6 +89,49 @@ describe("supported conversation inbox UX", () => {
     );
   });
 
+  it("shows a read-only Instagram discussion without any Telegram reply controls", async () => {
+    const current = detail();
+    signedInOrganization("Inbox team", "owner");
+    current.conversation.platform = "instagram_native";
+    current.conversation.postUrl = null;
+    current.canReply = false;
+    current.accountConnected = false;
+    current.canCollect = false;
+    fixtureRow(current.messages.rows[0]).username = "ceramics";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(current)),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    expect(await screen.findByText("@ceramics")).toBeVisible();
+    expect(screen.queryByText(en.Inbox.writeReply)).toBeNull();
+    expect(screen.queryByText(en.Inbox.replyTo)).toBeNull();
+    expect(screen.queryByText(en.Inbox.settings)).toBeNull();
+    expect(screen.getByRole("link", { name: "Instagram settings" })).toHaveAttribute(
+      "href",
+      `/en/brands/${brand}#channels`,
+    );
+    expect(screen.getByRole("button", { name: en.Inbox.resolve })).toBeEnabled();
+  });
+
+  it("tells editors who can grant access without sending them to manager settings", async () => {
+    signedInOrganization("Inbox team", "editor");
+    const current = detail();
+    current.conversation.platform = "instagram_native";
+    current.conversation.postUrl = null;
+    current.canReply = false;
+    current.canCollect = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(current)),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    expect(
+      await screen.findByText("Ask an owner or admin to enable Instagram comment access."),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Instagram settings" })).toBeNull();
+  });
+
   it("acknowledges saved read and resolved state visibly using the viewed activity revision", async () => {
     const current = detail();
     const writes: Record<string, unknown>[] = [];

@@ -6,6 +6,7 @@ import {
   encodeContentCursor,
   encryptJson,
   type FrozenMetaPublicationInput,
+  inboxDetailDtoSchema,
   publicationResultsPageSchema,
 } from "@pubrick/shared";
 import { eq, sql } from "drizzle-orm";
@@ -13,9 +14,11 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const readLinkedin = vi.hoisted(() => vi.fn());
+const readComments = vi.hoisted(() => vi.fn());
 const readInsights = vi.hoisted(() => vi.fn());
 vi.mock("@pubrick/integrations", async (original) => ({
   ...(await original<typeof import("@pubrick/integrations")>()),
+  readInstagramComments: readComments,
   readInstagramMediaInsights: readInsights,
   readLinkedinPageStatistics: readLinkedin,
 }));
@@ -371,10 +374,14 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .expect(200);
     expect(empty.text.split("\n").filter(Boolean)).toHaveLength(1);
   });
-  async function instagram(owner: Awaited<ReturnType<typeof fixture>>, granted = true) {
+  async function instagram(
+    owner: Awaited<ReturnType<typeof fixture>>,
+    granted = true,
+    comments = false,
+  ) {
     const channelId = randomUUID();
     const expiresAt = new Date(Date.now() + 3600_000);
-    const scopes = `instagram_business_basic instagram_business_content_publish${granted ? " instagram_business_manage_insights" : ""}`;
+    const scopes = `instagram_business_basic instagram_business_content_publish${granted ? " instagram_business_manage_insights" : ""}${comments ? " instagram_business_manage_comments" : ""}`;
     await db.insert(schema.channels).values({
       id: channelId,
       orgId: owner.orgId,
@@ -461,6 +468,142 @@ describe.skipIf(!url)("publication result cohorts", () => {
     };
     return { add, channelId };
   }
+
+  it("collects confirmed Instagram comments, pages by opaque ID and reopens only on changes", async () => {
+    const owner = await fixture();
+    const { add, channelId } = await instagram(owner, false, true);
+    const post = await add("reel", "17999999999999999");
+    const path = `/api/brands/${owner.brandId}/inbox`;
+    const collect = () => owner.agent.post(`${path}/collect`).send({ publicationId: post.id });
+    const message = (id: number) => ({
+      id: `18123456789012345${id}`,
+      username: "studio",
+      body: `Clay ${id}`,
+      publishedAt: new Date(1762000000000 + id * 1000),
+      bodyTruncated: false,
+    });
+    const page = {
+      messages: Array.from({ length: 21 }, (_, i) => message(21 - i)),
+      after: "privateCursor",
+    };
+    readComments.mockReset().mockResolvedValue(page);
+    const picks = await owner.agent.get(`${path}/publications`).expect(200);
+    expect(picks.body.rows).toContainEqual(
+      expect.objectContaining({ id: post.id, platform: "instagram_native", canCollect: true }),
+    );
+    const created = await collect().expect(200);
+    expect(created.body).toMatchObject({
+      platform: "instagram_native",
+      unread: true,
+      hasOlder: true,
+    });
+    const results = await owner.agent
+      .get(`/api/analytics/brands/${owner.brandId}/results`)
+      .query({ ...period, channelId })
+      .expect(200);
+    expect(publicationResultsPageSchema.parse(results.body).rows[0]?.instagramComments).toEqual({
+      canCollect: true,
+      conversationId: created.body.id,
+    });
+    const url = `${path}/${created.body.id}`;
+    const detail = async () =>
+      inboxDetailDtoSchema.parse((await owner.agent.get(url).expect(200)).body);
+    const first = await detail();
+    expect(first.canReply).toBe(false);
+    expect(first.messages.rows).toHaveLength(20);
+    expect(first.messages.rows[0]).toMatchObject({
+      providerMessageId: message(21).id,
+      username: "studio",
+    });
+    expect(JSON.stringify([first, picks.body, created.body])).not.toMatch(
+      /privateCursor|private-fixture|manage_comments/,
+    );
+    const foreign = await fixture();
+    await foreign.agent.get(url).expect(404);
+    const other = await owner.agent.post("/api/brands").send({ name: "Other" }).expect(201);
+    await owner.agent
+      .post(`/api/brands/${other.body.id}/inbox/collect`)
+      .send({ publicationId: post.id })
+      .expect(404);
+    await owner.agent.post(`${url}/older`).send({ expectedCollectionRevision: 0 }).expect(409);
+    expect(readComments).toHaveBeenCalledTimes(1);
+    readComments.mockResolvedValueOnce({ messages: [message(1), message(0)], after: null });
+    await owner.agent.post(`${url}/older`).send({ expectedCollectionRevision: 1 }).expect(200);
+    expect(readComments.mock.calls.at(-1)?.slice(1)).toEqual([
+      "instagram:88",
+      "17999999999999999",
+      "privateCursor",
+    ]);
+    const older = await owner.agent
+      .get(`${url}/messages`)
+      .query({ cursor: first.messages.nextCursor })
+      .expect(200);
+    expect(older.body.rows.map((v: { body: string }) => v.body)).toEqual(["Clay 1"]);
+    const latest = await detail();
+    await owner.agent
+      .post(`${url}/state`)
+      .send({ action: "resolve", expectedActivityRevision: latest.conversation.activityRevision })
+      .expect(200);
+    expect((await collect().expect(200)).body.resolved).toBe(true);
+    readComments.mockResolvedValueOnce({ messages: [message(22)], after: "previousGeneration" });
+    expect((await collect().expect(200)).body).toMatchObject({ resolved: false, unread: true });
+    const list = await owner.agent.get(path).expect(200);
+    expect(list.body.rows).toHaveLength(1);
+    expect(list.body.rows[0].platform).toBe("instagram_native");
+    await owner.agent
+      .post(`${url}/replies`)
+      .send({
+        operationKey: randomUUID(),
+        senderPreviewId: randomUUID(),
+        messageId: first.messages.rows[0]?.id,
+        expectedMessageRevision: 0,
+        expectedMessageFingerprint: "a".repeat(64),
+        body: "No",
+      })
+      .expect(409);
+    expect((await detail()).conversation.hasOlder).toBe(true);
+    readComments.mockImplementationOnce(async () => {
+      await db
+        .update(schema.channels)
+        .set({ connectionGeneration: 2 })
+        .where(eq(schema.channels.id, channelId));
+      return { messages: [message(30)], after: null };
+    });
+    await collect().expect(409);
+    const reconnected = await detail();
+    expect(reconnected.messages.rows[0]?.body).toBe("Clay 22");
+    expect(reconnected.canCollect).toBe(true);
+    expect(reconnected.conversation.hasOlder).toBe(false);
+    await owner.agent
+      .post(`${url}/older`)
+      .send({ expectedCollectionRevision: reconnected.conversation.collectionRevision })
+      .expect(409);
+    expect((await collect().expect(200)).body.hasOlder).toBe(true);
+    expect(readComments.mock.calls.at(-1)?.at(-1)).toBeNull();
+    await db
+      .update(schema.channels)
+      .set({ connectionExpiresAt: new Date(0) })
+      .where(eq(schema.channels.id, channelId));
+    await collect().expect(409);
+    expect((await detail()).canCollect).toBe(false);
+    await db
+      .update(schema.channels)
+      .set({ connectionTarget: "instagram:99" })
+      .where(eq(schema.channels.id, channelId));
+    await collect().expect(409);
+    expect(readComments).toHaveBeenCalledTimes(6);
+  });
+  it("keeps analytics access separate from Instagram comment consent", async () => {
+    const owner = await fixture();
+    const { add } = await instagram(owner);
+    const post = await add("photo", "123456789");
+    readComments.mockReset();
+    await owner.agent
+      .post(`/api/brands/${owner.brandId}/inbox/collect`)
+      .send({ publicationId: post.id })
+      .expect(409);
+    expect(readComments).not.toHaveBeenCalled();
+  });
 
   it("measures the final media once and compares all formats before pagination without sending secrets", async () => {
     const owner = await fixture();

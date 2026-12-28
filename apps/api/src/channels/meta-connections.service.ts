@@ -5,6 +5,7 @@ import {
   type VerifyResult,
 } from "@pubrick/integrations";
 import {
+  INSTAGRAM_COMMENTS_SCOPE,
   INSTAGRAM_INSIGHTS_SCOPE,
   META_CONNECTION_PROVIDERS,
   type MetaAuthorizationStart,
@@ -16,6 +17,7 @@ import { env, metaApplications } from "../env";
 import { MetaAccountClient, type MetaAccountConnection } from "./meta-account-client";
 import { MetaConnectionsRepository, validateMetaConnection } from "./meta-connections.repository";
 import {
+  INSTAGRAM_COMMENTS_MARKER,
   INSTAGRAM_INSIGHTS_MARKER,
   MetaOAuthClient,
   MetaOAuthClientError,
@@ -147,7 +149,7 @@ export class MetaConnectionsService {
       intent.provider,
       runtime.application,
       env.META_GRAPH_API_VERSION,
-    ).begin(runtime.redirectUri, intent.requestInsights);
+    ).begin(runtime.redirectUri, intent.requestInsights, intent.requestComments);
     await this.connections.start(orgId, intent, authorization, runtime);
     return metaAuthorizationStartedSchema.parse({
       provider: intent.provider,
@@ -180,15 +182,20 @@ export class MetaConnectionsService {
       if (provider === "facebook_page")
         throw badRequest("meta_authorization_failed", "Choose a Facebook Page before connecting");
       const connection = await this.verify(runtime, result, [code.accessToken]);
-      // Meta can return previously granted permissions. Restrict a publishing-only
-      // request to its intended use, even after an earlier Insights connection.
-      if (
-        provider === "instagram_native" &&
-        !(state.length > 43 && state.startsWith(INSTAGRAM_INSIGHTS_MARKER))
-      ) {
+      // The repository has authenticated the full single-use state. Only the exact
+      // prefix before the 43-character nonce records consent to optional grants.
+      if (provider === "instagram_native") {
+        const intent = state.slice(0, -43);
+        const both = INSTAGRAM_INSIGHTS_MARKER + INSTAGRAM_COMMENTS_MARKER;
         connection.credentials.scopes = (connection.credentials.scopes ?? "")
           .split(/\s+/)
-          .filter((scope) => scope !== INSTAGRAM_INSIGHTS_SCOPE)
+          .filter((scope) => {
+            if (scope === INSTAGRAM_INSIGHTS_SCOPE)
+              return intent === INSTAGRAM_INSIGHTS_MARKER || intent === both;
+            if (scope === INSTAGRAM_COMMENTS_SCOPE)
+              return intent === INSTAGRAM_COMMENTS_MARKER || intent === both;
+            return true;
+          })
           .join(" ");
       }
       // Read current server lineage again after all network awaits. Persisted app/callback must still agree.

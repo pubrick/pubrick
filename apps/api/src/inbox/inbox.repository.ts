@@ -22,12 +22,20 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { badRequest, conflict } from "../api-error";
 import { db } from "../db";
-import { env } from "../env";
+import { env, metaApplications } from "../env";
 import { holdOrganization } from "../organization-lock";
 import { currentRequestAuthority } from "../request-authority";
 import { authorizeRequestActor } from "../request-authority-admission";
 import { authorizeTelegramSessionActor } from "../telegram-decisions/telegram-session-actor";
 import { InboxTransport } from "./inbox.transport";
+import {
+  commentsGrant,
+  eligibleInstagramReceipt,
+  instagramPublication,
+  readInstagramPage,
+  requireInstagramAccess,
+  saveInstagramPage,
+} from "./instagram-inbox.repository";
 
 const conversations = schema.inboxConversations;
 const messages = schema.inboxMessages;
@@ -85,6 +93,10 @@ const CONVERSATION_COLUMNS = {
   publicationId: conversations.publicationId,
   postUrl: conversations.postUrl,
   title: conversations.title,
+  instagramMediaId: conversations.instagramMediaId,
+  instagramTarget: conversations.instagramTarget,
+  instagramCursorEncrypted: conversations.instagramCursorEncrypted,
+  instagramGeneration: conversations.instagramGeneration,
   peerId: conversations.peerId,
   rootId: conversations.rootId,
   activityRevision: conversations.activityRevision,
@@ -104,6 +116,9 @@ const MESSAGE_COLUMNS = {
   orgId: messages.orgId,
   brandId: messages.brandId,
   conversationId: messages.conversationId,
+  instagramCommentId: messages.instagramCommentId,
+  instagramUsername: messages.instagramUsername,
+  firstCollectionRevision: messages.firstCollectionRevision,
   providerMessageId: messages.providerMessageId,
   body: messages.body,
   bodyTruncated: messages.bodyTruncated,
@@ -158,6 +173,7 @@ function conversationDto(row: Conversation): InboxConversationDto {
   return {
     id: row.id,
     publicationId: row.publicationId,
+    platform: row.instagramMediaId ? "instagram_native" : "telegram",
     postUrl: row.postUrl,
     title: row.title,
     activityRevision: row.activityRevision,
@@ -190,7 +206,8 @@ function messageFingerprint(row: Message) {
 function messageDto(row: Message) {
   return {
     id: row.id,
-    providerMessageId: row.providerMessageId,
+    providerMessageId: row.providerMessageId ?? requiredRow(row.instagramCommentId ?? undefined),
+    ...(row.instagramUsername ? { username: row.instagramUsername } : {}),
     body: row.body,
     bodyTruncated: row.bodyTruncated,
     revision: row.revision,
@@ -375,7 +392,7 @@ export class InboxRepository {
           from inbox_activities where org_id = ${orgId} and brand_id = ${brandId} and seq <= ${window}::bigint
           order by conversation_id, seq desc)
         select c.id, c.org_id as "orgId", c.brand_id as "brandId", c.publication_id as "publicationId", c.post_url as "postUrl", c.title,
-          c.peer_id::float8 as "peerId", c.root_id as "rootId", c.activity_revision as "activityRevision", c.read_revision as "readRevision", c.resolved_revision as "resolvedRevision",
+          c.instagram_media_id as "instagramMediaId", c.peer_id::float8 as "peerId", c.root_id as "rootId", c.activity_revision as "activityRevision", c.read_revision as "readRevision", c.resolved_revision as "resolvedRevision",
           c.last_activity_at as "lastActivityAt", c.collection_revision as "collectionRevision", c.collected_at as "collectedAt", c.older_offset_id as "olderOffsetId",
           c.window_max_id as "windowMaxId", c.has_older as "hasOlder", c.collection_error as "collectionError", c.created_at as "createdAt",
           to_char(latest.activity_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as activity_at
@@ -405,6 +422,8 @@ export class InboxRepository {
         .select({
           id: schema.publications.id,
           title: schema.contentItems.title,
+          platform: schema.channels.platform,
+          canCollect: commentsGrant(),
           channelName: schema.channels.name,
           url: schema.publications.externalUrl,
           externalId: schema.publications.externalId,
@@ -417,7 +436,6 @@ export class InboxRepository {
             eq(schema.channels.id, schema.publications.channelId),
             eq(schema.channels.orgId, orgId),
             eq(schema.channels.brandId, brandId),
-            eq(schema.channels.platform, "telegram"),
           ),
         )
         .innerJoin(
@@ -440,7 +458,7 @@ export class InboxRepository {
           and(
             eq(schema.publications.orgId, orgId),
             eq(schema.publications.status, "published"),
-            sql`${schema.publications.externalUrl} ~ '^https://t[.]me/[A-Za-z][A-Za-z0-9_]{4,31}/[1-9][0-9]{0,9}$'`,
+            sql`((${schema.channels.platform}='telegram' and ${schema.publications.externalUrl} ~ '^https://t[.]me/[A-Za-z][A-Za-z0-9_]{4,31}/[1-9][0-9]{0,9}$') or (${schema.channels.platform}='instagram_native' and ${eligibleInstagramReceipt()}))`,
             position
               ? sql`(${schema.publications.createdAt}, ${schema.publications.id}) < (${position.at}::timestamptz, ${position.id}::uuid)`
               : undefined,
@@ -452,11 +470,18 @@ export class InboxRepository {
       const last = bounded.at(-1);
       return {
         rows: bounded
-          .filter((row) => isPublicTelegramPostUrl(row.url, row.externalId))
-          .map(({ externalId: _id, ...row }) => ({
+          .filter(
+            (row) =>
+              row.platform === "instagram_native" ||
+              isPublicTelegramPostUrl(row.url, row.externalId),
+          )
+          .map(({ externalId: _id, canCollect, ...row }) => ({
             ...row,
-            title: row.title ?? "Telegram publication",
-            url: row.url as string,
+            ...(row.platform === "instagram_native" ? { canCollect } : {}),
+            title:
+              row.title ||
+              (row.platform === "instagram_native" ? "Instagram" : "Telegram publication"),
+            url: row.platform === "instagram_native" ? null : row.url,
           })),
         nextCursor:
           result.length > INBOX_PAGE_SIZE && last
@@ -464,6 +489,45 @@ export class InboxRepository {
             : null,
       };
     });
+  }
+
+  private async instagramMessages(
+    tx: BillingTransaction,
+    orgId: string,
+    brandId: string,
+    row: Conversation,
+    cursor?: string,
+  ) {
+    const expected = scope(orgId, brandId, "instagram", row.id);
+    const position = decode(cursor, cursorSchema, expected);
+    const window = position?.window ?? String(row.collectionRevision);
+    if (BigInt(window) > BigInt(row.collectionRevision))
+      throw badRequest("invalid_request", "Invalid Instagram window");
+    const rows = await tx
+      .select(MESSAGE_COLUMNS)
+      .from(messages)
+      .where(
+        and(
+          eq(messages.orgId, orgId),
+          eq(messages.brandId, brandId),
+          eq(messages.conversationId, row.id),
+          sql`${messages.instagramCommentId} is not null and ${messages.firstCollectionRevision}<=${window}::bigint`,
+          position
+            ? sql`(${messages.publishedAt},${messages.id}) < (${position.at}::timestamptz,${position.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(messages.publishedAt), desc(messages.id))
+      .limit(INBOX_PAGE_SIZE + 1);
+    const visible = rows.slice(0, INBOX_PAGE_SIZE);
+    const last = visible.at(-1);
+    return {
+      rows: visible.map(messageDto),
+      nextCursor:
+        rows.length > INBOX_PAGE_SIZE && last
+          ? encode({ scope: expected, window, at: last.publishedAt.toISOString(), id: last.id })
+          : null,
+    };
   }
 
   private async messagePage(
@@ -509,6 +573,27 @@ export class InboxRepository {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
       const row = await lockedConversation(tx, orgId, brandId, id);
+      if (row.instagramMediaId) {
+        const current = await instagramPublication(orgId, tx, brandId, row.publicationId, false);
+        const available =
+          !!current?.eligible &&
+          current.mediaId === row.instagramMediaId &&
+          current.target === row.instagramTarget;
+        return {
+          conversation: {
+            ...conversationDto(row),
+            hasOlder: row.hasOlder && available && current?.generation === row.instagramGeneration,
+          },
+          messages: await this.instagramMessages(tx, orgId, brandId, row),
+          replies: [],
+          applicationConfigured: Boolean(metaApplications.instagram_native),
+          accountConnected: !!current?.cipher,
+          publicationAvailable: available,
+          canReply: false,
+          canCollect: available && !!current?.allowed,
+          blockedReply: false,
+        };
+      }
       const savedReplies = await tx
         .select(REPLY_COLUMNS)
         .from(replies)
@@ -570,7 +655,7 @@ export class InboxRepository {
             eq(schema.publications.orgId, orgId),
             eq(schema.publications.id, row.publicationId),
             eq(schema.publications.status, "published"),
-            eq(schema.publications.externalUrl, row.postUrl),
+            eq(schema.publications.externalUrl, requiredRow(row.postUrl ?? undefined)),
           ),
         );
       const publicationAvailable = Boolean(live);
@@ -593,7 +678,8 @@ export class InboxRepository {
   async messageList(orgId: string, brandId: string, id: string, cursor?: string) {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
-      await lockedConversation(tx, orgId, brandId, id);
+      const row = await lockedConversation(tx, orgId, brandId, id);
+      if (row.instagramMediaId) return this.instagramMessages(tx, orgId, brandId, row, cursor);
       return this.messagePage(tx, orgId, brandId, id, cursor);
     });
   }
@@ -634,8 +720,14 @@ export class InboxRepository {
   ) {
     const admission = await db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
-      const publication = await livePublication(tx, orgId, brandId, publicationId);
-      const connected = await account(tx, orgId);
+      const instagram = await instagramPublication(orgId, tx, brandId, publicationId, true);
+      const provider = instagram
+        ? { kind: "instagram" as const, publication: requireInstagramAccess(instagram) }
+        : {
+            kind: "telegram" as const,
+            publication: await livePublication(tx, orgId, brandId, publicationId),
+            connected: await account(tx, orgId),
+          };
       const id = randomUUID();
       const [claim] = await tx
         .insert(collections)
@@ -670,31 +762,55 @@ export class InboxRepository {
           "Reload the collection window before reading older messages",
         );
       await assertSessionCurrent(tx);
-      return { id, publication, connected, row };
+      return { id, ...provider, row };
     });
     try {
-      const page = await this.transport.collect(admission.connected.cipher, {
-        postUrl: admission.publication.url,
-        ...(admission.row
-          ? {
-              identity: { peerId: admission.row.peerId, rootId: admission.row.rootId },
-              offsetId: admission.row.olderOffsetId ?? 0,
-              maxId: admission.row.windowMaxId ?? 0,
-            }
-          : {}),
-      });
+      const result =
+        admission.kind === "instagram"
+          ? { ...admission, page: await readInstagramPage(admission.publication, admission.row) }
+          : {
+              ...admission,
+              page: await this.transport.collect(admission.connected.cipher, {
+                postUrl: admission.publication.url,
+                ...(admission.row
+                  ? {
+                      identity: {
+                        peerId: requiredRow(admission.row.peerId ?? undefined),
+                        rootId: requiredRow(admission.row.rootId ?? undefined),
+                      },
+                      offsetId: admission.row.olderOffsetId ?? 0,
+                      maxId: admission.row.windowMaxId ?? 0,
+                    }
+                  : {}),
+              }),
+            };
       return await db.transaction(async (tx) => {
         await actor(tx, orgId, brandId);
-        const current = await livePublication(tx, orgId, brandId, publicationId);
-        const connected = await account(tx, orgId);
-        if (
-          connected.generation !== admission.connected.generation ||
-          current.url !== admission.publication.url
-        )
-          throw conflict(
-            "inbox_snapshot_changed",
-            "The account or publication changed during collection",
+        if (result.kind === "instagram") {
+          const current = requireInstagramAccess(
+            await instagramPublication(orgId, tx, brandId, publicationId, true),
           );
+          const before = result.publication;
+          if (
+            current.generation !== before.generation ||
+            current.target !== before.target ||
+            current.mediaId !== before.mediaId ||
+            current.channelId !== before.channelId ||
+            current.cipher !== before.cipher
+          )
+            throw conflict("inbox_snapshot_changed", "Instagram account or publication changed");
+        } else {
+          const current = await livePublication(tx, orgId, brandId, publicationId);
+          const connected = await account(tx, orgId);
+          if (
+            connected.generation !== result.connected.generation ||
+            current.url !== result.publication.url
+          )
+            throw conflict(
+              "inbox_snapshot_changed",
+              "The account or publication changed during collection",
+            );
+        }
         const [lease] = await tx
           .select({ id: collections.id })
           .from(collections)
@@ -710,14 +826,23 @@ export class InboxRepository {
           .for("update");
         if (!lease)
           throw conflict("inbox_snapshot_changed", "A later collection replaced this request");
-        const row = await this.savePage(
-          tx,
-          orgId,
-          brandId,
-          admission.publication,
-          page,
-          admission.row,
-        );
+        const row =
+          result.kind === "instagram"
+            ? await lockedConversation(
+                tx,
+                orgId,
+                brandId,
+                await saveInstagramPage(
+                  orgId,
+                  tx,
+                  brandId,
+                  result.publication,
+                  result.page,
+                  result.row,
+                ),
+              )
+            : await this.savePage(tx, orgId, brandId, result.publication, result.page, result.row);
+        await assertSessionCurrent(tx);
         await tx
           .delete(collections)
           .where(and(eq(collections.orgId, orgId), eq(collections.id, admission.id)));
@@ -940,6 +1065,8 @@ export class InboxRepository {
             ),
           );
         if (!read) throw new NotFoundException();
+        if (read.instagramMediaId)
+          throw conflict("inbox_target_changed", "Instagram comments are read-only");
         const publication = await livePublication(tx, orgId, brandId, read.publicationId);
         const connected = await account(tx, orgId);
         const row = await lockedConversation(tx, orgId, brandId, id);
@@ -955,7 +1082,7 @@ export class InboxRepository {
           );
         if (committed)
           return { replay: replyDto(replay(committed, brandId, id, input), await databaseNow(tx)) };
-        if (publication.url !== row.postUrl)
+        if (publication.url !== row.postUrl || row.peerId === null || row.rootId === null)
           throw conflict("inbox_target_changed", "The publication target changed");
         const [message] = await tx
           .select(MESSAGE_COLUMNS)
@@ -971,6 +1098,7 @@ export class InboxRepository {
           .for("share");
         if (
           !message ||
+          message.providerMessageId === null ||
           message.revision !== input.expectedMessageRevision ||
           messageFingerprint(message) !== input.expectedMessageFingerprint ||
           message.bodyTruncated
@@ -1044,7 +1172,17 @@ export class InboxRepository {
           accountId: preview.accountId,
           accountGeneration: connected.generation,
         });
-        return { claim: { replyId, user, connected, row, message, publication, preview } };
+        return {
+          claim: {
+            replyId,
+            user,
+            connected,
+            row: { ...row, postUrl: row.postUrl, peerId: row.peerId, rootId: row.rootId },
+            message: { ...message, providerMessageId: message.providerMessageId },
+            publication,
+            preview,
+          },
+        };
       })
       .catch((error: unknown) => {
         // Other conversations do not share the row lock, but this actor's operation identity is global.

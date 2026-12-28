@@ -124,6 +124,8 @@ export class ApiError extends Error {
  */
 const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   inbox_account_unavailable: "inbox_account_unavailable",
+  inbox_instagram_access: "inbox_instagram_access",
+  inbox_instagram_failed: "inbox_instagram_failed",
   inbox_target_changed: "inbox_target_changed",
   inbox_message_changed: "inbox_message_changed",
   inbox_snapshot_changed: "inbox_snapshot_changed",

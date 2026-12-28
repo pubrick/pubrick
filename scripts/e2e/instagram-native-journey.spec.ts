@@ -119,6 +119,23 @@ async function createStudio(page: Page, withObservation = false) {
           [native, input, mediaId, views],
         );
       }
+      // A previously collected comment remains readable even with the connection offline.
+      await pool.query(
+        `with thread as (
+          insert into inbox_conversations(org_id,brand_id,publication_id,title,instagram_media_id,
+            instagram_target,instagram_generation,collection_revision,activity_revision,collected_at)
+          select org_id,$2,id,'Glaze test',external_id,'instagram:123',1,1,1,now()
+          from publications where channel_id=$1 and external_id='983'
+          returning id,org_id,brand_id
+        ), activity as (
+          insert into inbox_activities(org_id,brand_id,conversation_id)
+          select org_id,brand_id,id from thread
+        )
+        insert into inbox_messages(org_id,brand_id,conversation_id,instagram_comment_id,
+          instagram_username,first_collection_revision,body,published_at)
+        select org_id,brand_id,id,'987','ceramics',1,'What temperature did you fire this at?',now() from thread`,
+        [native, brand.id],
+      );
     }
   } finally {
     await pool.end();
@@ -347,4 +364,34 @@ test("an editor compares Instagram results on a phone and reuses a saved source"
   );
   await page.getByRole("link", { name: "New brief from source" }).first().click();
   await expect(page.getByTestId("reuse-source-preview")).toHaveText("A copper glaze on porcelain.");
+});
+
+test("a mobile editor resolves saved Instagram comments in the unified Inbox", async ({
+  page,
+}, testInfo) => {
+  const { brandId } = await createStudio(page, true);
+  await page.goto(`/en/brands/${brandId}/analytics`);
+  await page.getByRole("link", { name: "Open comments" }).click();
+  await expect(page.getByText("@ceramics")).toBeVisible();
+  await expect(page.getByText("What temperature did you fire this at?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reply to this message" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Your reply" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const screenshot = testInfo.outputPath("instagram-inbox.png");
+  await page.screenshot({ path: screenshot, fullPage: true });
+  await testInfo.attach("Instagram comments on mobile", {
+    path: screenshot,
+    contentType: "image/png",
+  });
+  const markRead = page.getByRole("button", { name: "Mark comments as read" });
+  await markRead.click();
+  await expect(markRead).toBeDisabled();
+  await page.getByRole("button", { name: "Resolve collected discussion" }).click();
+  await expect(page.getByRole("button", { name: "Reopen" })).toBeEnabled();
+  await page.reload();
+  await page.getByRole("link", { name: "Back to inbox" }).click();
+  await page.getByRole("tab", { name: "Resolved" }).click();
+  await page.getByRole("link", { name: /Glaze test.*Instagram/ }).click();
+  await page.getByRole("button", { name: "Reopen" }).click();
+  await expect(page.getByRole("button", { name: "Resolve collected discussion" })).toBeEnabled();
 });

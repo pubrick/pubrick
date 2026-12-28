@@ -1,4 +1,5 @@
 import {
+  INSTAGRAM_COMMENTS_SCOPE,
   INSTAGRAM_INSIGHTS_SCOPE,
   META_CONNECTION_PROVIDERS,
   META_GRAPH_API_VERSION,
@@ -14,6 +15,7 @@ import { z } from "zod";
 // Only trust the marker after matching the complete one-use state hash in the repository.
 // Its length distinguishes it from every unmarked 43-character oauth4webapi nonce.
 export const INSTAGRAM_INSIGHTS_MARKER = "ig_insights_";
+export const INSTAGRAM_COMMENTS_MARKER = "ig_comments_";
 export const META_OAUTH_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 256_000;
 const tokenValue = z
@@ -126,17 +128,27 @@ export class MetaOAuthClient {
     }
   }
 
-  begin(redirectUri: string, requestInsights = false): { state: string; authorizationUrl: string } {
+  begin(
+    redirectUri: string,
+    requestInsights = false,
+    requestComments = false,
+  ): { state: string; authorizationUrl: string } {
     const insights = this.provider === "instagram_native" && requestInsights;
-    const state = (insights ? INSTAGRAM_INSIGHTS_MARKER : "") + oauth.generateRandomState();
+    const comments = this.provider === "instagram_native" && requestComments;
+    const state =
+      (insights ? INSTAGRAM_INSIGHTS_MARKER : "") +
+      (comments ? INSTAGRAM_COMMENTS_MARKER : "") +
+      oauth.generateRandomState();
     const url = new URL(this.server.authorization_endpoint as string);
     url.search = new URLSearchParams({
       client_id: this.application.clientId,
       redirect_uri: canonicalCallback(redirectUri),
       response_type: "code",
-      scope: insights
-        ? `${this.requestedScopes},${INSTAGRAM_INSIGHTS_SCOPE}`
-        : this.requestedScopes,
+      scope: [
+        this.requestedScopes,
+        ...(insights ? [INSTAGRAM_INSIGHTS_SCOPE] : []),
+        ...(comments ? [INSTAGRAM_COMMENTS_SCOPE] : []),
+      ].join(","),
       state,
     }).toString();
     return { state, authorizationUrl: url.href };

@@ -69,9 +69,12 @@ test("a new editor discovers the supported inbox and recovers through Telegram a
   expect(emptyPublications.ok()).toBeTruthy();
   expect(await emptyPublications.json()).toEqual({ rows: [], nextCursor: null });
   await expect(
-    page.getByText("Publish a public Telegram post to collect its discussion here.", {
-      exact: true,
-    }),
+    page.getByText(
+      "Publish through Pubrick to collect Instagram comments or public Telegram replies here.",
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible();
   for (const target of [
     open,

@@ -62,6 +62,22 @@ Instagram Login uses an eligible professional account without requiring a linked
 Facebook Page. Facebook Page discovery is bounded; the user explicitly chooses
 one verified eligible Page. Pubrick never connects the first Page automatically.
 
+### Optional Instagram comment access
+
+For [Instagram comments in Inbox](instagram-inbox.md), enable
+`instagram_business_manage_comments` in the Instagram app and obtain the
+access level required for the accounts you serve. Owners and admins can
+select **Read comments in Inbox** independently of Insights.
+
+When upgrading, drain every older API instance and finish all in-flight
+OAuth callbacks before starting the first new API instance. An older callback
+can otherwise restore permissions that the account owner did not request.
+Migration `0146` expands the Inbox tables, validates existing rows and builds
+indexes. Allow time for table locks on large installations. It removes any
+earlier unsolicited comment grant from the channel’s recorded permissions
+without rewriting its encrypted credentials. Reconnect to opt in. Keep web
+and API versions together because Instagram discussions have no Telegram URL.
+
 ## Connect, renew and disconnect
 
 Open a brand's Channels section, choose the native destination and select
