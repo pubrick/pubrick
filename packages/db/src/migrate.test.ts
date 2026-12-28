@@ -408,7 +408,17 @@ const PINNED_COLUMNS: ReadonlyArray<{ table: string; column: string; bogus: stri
  * declares itself, so the count stays a count of something rather than a
  * number two lists happen to have summed to once.
  */
+// These columns postdate the seed. Verify the validated constraints by name after upgrade.
+const INSTAGRAM_ACTION_CHECKS = [
+  "channels_instagram_actions_check",
+  "inbox_instagram_actions_status_check",
+  "inbox_instagram_actions_action_check",
+  "inbox_instagram_action_input_check",
+  "inbox_instagram_action_outcome_check",
+  "inbox_instagram_visibility_check",
+] as const;
 const NON_ENUM_CHECKS = [
+  ...INSTAGRAM_ACTION_CHECKS,
   "adaptations_instagram_publication_check",
   "instagram_studios_revision_check",
   "instagram_studios_caption_check",
@@ -3289,7 +3299,7 @@ describe.skipIf(!url)("runMigrations", () => {
         // If the constraints were already here, "seeded before the migration"
         // would be a lie and the assertions below would prove nothing.
         const pre = await pool.query(
-          "SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
+          "SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
         );
         expect(pre.rows).toHaveLength(0);
         await seedEveryTable(pool, "org_populated");
@@ -3315,6 +3325,11 @@ describe.skipIf(!url)("runMigrations", () => {
       // Every enum pin PLUS every non-enum check — see `NON_ENUM_CHECKS` for
       // why this is not simply `PINNED_COLUMNS.length` any more.
       expect(constraints.rows).toHaveLength(PINNED_COLUMNS.length + NON_ENUM_CHECKS.length);
+      expect(constraints.rows).toEqual(
+        expect.arrayContaining(
+          INSTAGRAM_ACTION_CHECKS.map((conname) => ({ conname, convalidated: true })),
+        ),
+      );
       expect(index.rows[0]?.indexdef).toContain("WHERE (status <> 'published'::text)");
     } finally {
       await fs.rm(before, { recursive: true, force: true });

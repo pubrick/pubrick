@@ -365,8 +365,8 @@ export const inboxInstagramActions = pgTable(
       t.messageId,
       t.messageRevision,
     ),
-    enumCheck("inbox_instagram_action_status_check", t.status, INBOX_REPLY_STATUSES),
-    enumCheck("inbox_instagram_action_kind_check", t.action, INSTAGRAM_ACTIONS),
+    enumCheck("inbox_instagram_actions_status_check", t.status, INBOX_REPLY_STATUSES),
+    enumCheck("inbox_instagram_actions_action_check", t.action, INSTAGRAM_ACTIONS),
     check(
       "inbox_instagram_action_input_check",
       sql`${t.generation}>0 and ${t.messageRevision}>=0 and ${t.messageFingerprint} ~ '^[0-9a-f]{64}$' and length(${t.senderLabel}) between 1 and 300 and length(${t.targetBody}) between 1 and 4000 and
