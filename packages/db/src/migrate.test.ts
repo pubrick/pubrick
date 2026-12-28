@@ -3299,7 +3299,7 @@ describe.skipIf(!url)("runMigrations", () => {
         // If the constraints were already here, "seeded before the migration"
         // would be a lie and the assertions below would prove nothing.
         const pre = await pool.query(
-          "SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
+          "SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
         );
         expect(pre.rows).toHaveLength(0);
         await seedEveryTable(pool, "org_populated");
@@ -3313,7 +3313,7 @@ describe.skipIf(!url)("runMigrations", () => {
       const after = new pg.Pool({ connectionString: fresh.url, max: 1 });
       const rows = await snapshotRows(after);
       const constraints = await after.query(
-        "SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
+        "SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
       );
       const index = await after.query(
         "SELECT indexdef FROM pg_indexes WHERE indexname = 'adaptations_one_live_per_item_channel'",
