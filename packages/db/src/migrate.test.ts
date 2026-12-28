@@ -1297,6 +1297,52 @@ async function seedFanOuts(
 }
 
 describe.skipIf(!url)("runMigrations", () => {
+  it("keeps Telegram threads and Insights but requires fresh Instagram comment consent", async () => {
+    const fresh = await withFreshDatabase(url as string);
+    const before = await migrationsFolderBefore("0146_instagram_comment_inbox");
+    const pool = new pg.Pool({ connectionString: fresh.url, max: 1 });
+    try {
+      await migrate(drizzle(pool), { migrationsFolder: before });
+      await pool.query(`
+        insert into organization (id,name,slug) values ('studio','Studio','studio');
+        insert into brands(org_id,name) values ('studio','Studio');
+        insert into channels(org_id,brand_id,platform,name,credentials_encrypted,connection_target,connection_application_id,connection_scopes)
+          select org_id,id,'instagram_native','Studio','untouched','instagram:123','123456',
+          'instagram_business_basic instagram_business_manage_comments instagram_business_manage_insights instagram_business_content_publish' from brands;
+        insert into inbox_conversations(org_id,brand_id,publication_id,title,post_url,peer_id,root_id,has_older,older_offset_id)
+          select org_id,id,gen_random_uuid(),'Kiln','https://t.me/ceramics/3',-10001,3,true,17 from brands;
+        insert into inbox_messages(org_id,brand_id,conversation_id,provider_message_id,body,published_at)
+          select org_id,brand_id,id,18,'Porcelain?',now() from inbox_conversations;
+      `);
+      const telegram =
+        "select c.id,c.publication_id,c.post_url,c.peer_id,c.root_id,c.has_older,c.older_offset_id,m.provider_message_id,m.body from inbox_conversations c join inbox_messages m on m.conversation_id=c.id";
+      const existing = await pool.query(telegram);
+      expect(existing.rows).toHaveLength(1);
+      await runMigrations(fresh.url);
+      expect((await pool.query(telegram)).rows).toEqual(existing.rows);
+      expect(
+        (await pool.query("select connection_scopes, credentials_encrypted from channels")).rows,
+      ).toEqual([
+        {
+          connection_scopes:
+            "instagram_business_basic instagram_business_manage_insights instagram_business_content_publish",
+          credentials_encrypted: "untouched",
+        },
+      ]);
+      for (const statement of [
+        "update inbox_conversations set post_url=null",
+        "update inbox_conversations set instagram_media_id='123'",
+        "update inbox_messages set provider_message_id=null",
+        "update inbox_messages set instagram_comment_id='123'",
+      ])
+        expect(await refusal(pool, statement)).toBe(CHECK_VIOLATION);
+    } finally {
+      await pool.end();
+      await fs.rm(before, { recursive: true, force: true });
+      await fresh.drop();
+    }
+  });
+
   it("requires explicit Instagram Insights consent after a publishing-only upgrade", async () => {
     const fresh = await withFreshDatabase(url as string);
     const before = await migrationsFolderBefore("0141_instagram_metrics");

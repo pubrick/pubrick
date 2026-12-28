@@ -29,10 +29,14 @@ export const inboxConversations = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     brandId: uuid("brand_id").notNull(),
     publicationId: uuid("publication_id").notNull(),
-    postUrl: text("post_url").notNull(),
+    postUrl: text("post_url"),
+    instagramMediaId: text("instagram_media_id"),
+    instagramTarget: text("instagram_target"),
+    instagramCursorEncrypted: text("instagram_cursor_encrypted"),
+    instagramGeneration: integer("instagram_generation"),
     title: text("title").notNull(),
-    peerId: bigint("peer_id", { mode: "number" }).notNull(),
-    rootId: integer("root_id").notNull(),
+    peerId: bigint("peer_id", { mode: "number" }),
+    rootId: integer("root_id"),
     activityRevision: integer("activity_revision").notNull().default(0),
     readRevision: integer("read_revision").notNull().default(0),
     resolvedRevision: integer("resolved_revision"),
@@ -47,6 +51,9 @@ export const inboxConversations = pgTable(
   },
   (t) => [
     unique("inbox_conversations_scope_id_idx").on(t.orgId, t.brandId, t.id),
+    uniqueIndex("inbox_instagram_receipt_idx")
+      .on(t.orgId, t.brandId, t.publicationId)
+      .where(sql`${t.instagramMediaId} is not null`),
     uniqueIndex("inbox_conversations_provider_idx").on(
       t.orgId,
       t.brandId,
@@ -66,11 +73,13 @@ export const inboxConversations = pgTable(
     ),
     check(
       "inbox_conversations_target_check",
-      sql`${t.rootId} > 0 and abs(${t.peerId}) <= 9007199254740991 and ${t.peerId} <> 0 and length(${t.postUrl}) between 1 and 2048 and length(${t.title}) <= 512`,
+      sql`length(${t.title}) <= 512 and (
+        (${t.instagramMediaId} is null and ${t.instagramTarget} is null and ${t.instagramGeneration} is null and ${t.instagramCursorEncrypted} is null and ${t.postUrl} is not null and ${t.rootId} is not null and ${t.peerId} is not null and ${t.rootId} > 0 and abs(${t.peerId}) <= 9007199254740991 and ${t.peerId} <> 0 and length(${t.postUrl}) between 1 and 2048)
+        or (${t.instagramMediaId} is not null and ${t.instagramMediaId} ~ '^[1-9][0-9]{0,30}$' and ${t.instagramTarget} is not null and ${t.instagramTarget} ~ '^instagram:[1-9][0-9]{0,30}$' and ${t.instagramGeneration} is not null and ${t.instagramGeneration} > 0 and ${t.peerId} is null and ${t.rootId} is null and ${t.postUrl} is null and ${t.windowMaxId} is null and ${t.olderOffsetId} is null and ${t.hasOlder}=(${t.instagramCursorEncrypted} is not null)))`,
     ),
     check(
       "inbox_conversations_window_check",
-      sql`(${t.olderOffsetId} is null or ${t.olderOffsetId} > 0) and (${t.windowMaxId} is null or ${t.windowMaxId} > 0) and (not ${t.hasOlder} or ${t.olderOffsetId} is not null)`,
+      sql`(${t.olderOffsetId} is null or ${t.olderOffsetId} > 0) and (${t.windowMaxId} is null or ${t.windowMaxId} > 0) and (not ${t.hasOlder} or ${t.olderOffsetId} is not null or ${t.instagramCursorEncrypted} is not null)`,
     ),
   ],
 );
@@ -83,7 +92,10 @@ export const inboxMessages = pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     brandId: uuid("brand_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
-    providerMessageId: integer("provider_message_id").notNull(),
+    providerMessageId: integer("provider_message_id"),
+    instagramCommentId: text("instagram_comment_id"),
+    instagramUsername: text("instagram_username"),
+    firstCollectionRevision: integer("first_collection_revision"),
     body: text("body").notNull(),
     bodyTruncated: boolean("body_truncated").notNull().default(false),
     revision: integer("revision").notNull().default(0),
@@ -91,6 +103,10 @@ export const inboxMessages = pgTable(
     editedAt: timestamp("edited_at", { withTimezone: true }),
   },
   (t) => [
+    uniqueIndex("inbox_instagram_comment_idx").on(t.conversationId, t.instagramCommentId),
+    index("inbox_instagram_page_idx")
+      .on(t.conversationId, t.publishedAt, t.id)
+      .where(sql`${t.instagramCommentId} is not null`),
     uniqueIndex("inbox_messages_provider_idx").on(t.conversationId, t.providerMessageId),
     unique("inbox_messages_scope_id_idx").on(t.orgId, t.brandId, t.conversationId, t.id),
     foreignKey({
@@ -100,7 +116,9 @@ export const inboxMessages = pgTable(
     }).onDelete("cascade"),
     check(
       "inbox_messages_text_check",
-      sql`length(trim(${t.body})) between 1 and 4000 and ${t.revision} >= 0 and ${t.providerMessageId} > 0`,
+      sql`length(trim(${t.body})) between 1 and 4000 and ${t.revision} >= 0 and (
+      (${t.providerMessageId} is not null and ${t.providerMessageId} > 0 and ${t.instagramCommentId} is null and ${t.instagramUsername} is null and ${t.firstCollectionRevision} is null)
+      or (${t.providerMessageId} is null and ${t.instagramCommentId} is not null and ${t.instagramCommentId} ~ '^[1-9][0-9]{0,30}$' and ${t.firstCollectionRevision} is not null and ${t.firstCollectionRevision}>0 and (${t.instagramUsername} is null or length(${t.instagramUsername}) between 1 and 128)))`,
     ),
   ],
 );

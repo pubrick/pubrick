@@ -65,6 +65,10 @@ export const publicationResultRowSchema = z.strictObject({
   id: z.uuid(),
   contentItemId: z.uuid().nullable(),
   instagramFormat: instagramResultFormatSchema.optional(),
+  instagramComments: z
+    .object({ canCollect: z.boolean(), conversationId: z.uuid().nullable() })
+    .strict()
+    .optional(),
   sourceId: z.uuid().optional(),
   linkedinPage: z.boolean().optional(),
   insightsAccess: z.enum(["granted", "reconnect", "unavailable"]).optional(),

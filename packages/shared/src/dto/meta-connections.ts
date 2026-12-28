@@ -8,6 +8,10 @@ export const META_AUTHORIZATION_TTL_SECONDS = 10 * 60;
 export const META_MAX_AUTHORIZATION_REQUESTS = 100;
 export const META_MAX_DISCOVERED_PAGES = 50;
 
+export const INSTAGRAM_COMMENTS_SCOPE = "instagram_business_manage_comments";
+export function hasInstagramCommentsScope(scopes: string | null | undefined): boolean {
+  return scopes?.split(/\s+/).includes(INSTAGRAM_COMMENTS_SCOPE) ?? false;
+}
 export const INSTAGRAM_INSIGHTS_SCOPE = "instagram_business_manage_insights";
 
 /** Stored OAuth grants are space-delimited. A recorded grant can still be revoked at Meta. */
@@ -21,9 +25,13 @@ export const metaAuthorizationStartSchema = z
     brandId: z.uuid(),
     name: z.string().trim().min(1).max(200),
     locale: z.enum(["en", "es", "ru", "pt"]),
+    requestComments: z.boolean().optional(),
     requestInsights: z.boolean().optional(),
     channelId: z.uuid().optional(),
     expectedGeneration: z.number().int().nonnegative().max(2_147_483_646).optional(),
+  })
+  .refine((value) => value.requestComments === undefined || value.provider === "instagram_native", {
+    message: "Only Instagram Login supports comment access",
   })
   .refine((value) => value.requestInsights === undefined || value.provider === "instagram_native", {
     message: "Only Instagram Login supports the optional insights permission",

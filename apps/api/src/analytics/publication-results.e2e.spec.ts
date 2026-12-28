@@ -474,11 +474,11 @@ describe.skipIf(!url)("publication result cohorts", () => {
     const { add, channelId } = await instagram(owner, false, true);
     const post = await add("reel", "17999999999999999");
     const path = `/api/brands/${owner.brandId}/inbox`;
-    const collect = () => owner.agent.post(path + "/collect").send({ publicationId: post.id });
+    const collect = () => owner.agent.post(`${path}/collect`).send({ publicationId: post.id });
     const message = (id: number) => ({
-      id: "18123456789012345" + id,
+      id: `18123456789012345${id}`,
       username: "studio",
-      body: "Clay " + id,
+      body: `Clay ${id}`,
       publishedAt: new Date(1762000000000 + id * 1000),
       bodyTruncated: false,
     });
@@ -487,7 +487,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
       after: "privateCursor",
     };
     readComments.mockReset().mockResolvedValue(page);
-    const picks = await owner.agent.get(path + "/publications").expect(200);
+    const picks = await owner.agent.get(`${path}/publications`).expect(200);
     expect(picks.body.rows).toContainEqual(
       expect.objectContaining({ id: post.id, platform: "instagram_native", canCollect: true }),
     );
@@ -497,7 +497,15 @@ describe.skipIf(!url)("publication result cohorts", () => {
       unread: true,
       hasOlder: true,
     });
-    const url = path + "/" + created.body.id;
+    const results = await owner.agent
+      .get(`/api/analytics/brands/${owner.brandId}/results`)
+      .query({ ...period, channelId })
+      .expect(200);
+    expect(publicationResultsPageSchema.parse(results.body).rows[0]?.instagramComments).toEqual({
+      canCollect: true,
+      conversationId: created.body.id,
+    });
+    const url = `${path}/${created.body.id}`;
     const detail = async () =>
       inboxDetailDtoSchema.parse((await owner.agent.get(url).expect(200)).body);
     const first = await detail();
@@ -517,29 +525,23 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .post(`/api/brands/${other.body.id}/inbox/collect`)
       .send({ publicationId: post.id })
       .expect(404);
-    await owner.agent
-      .post(url + "/older")
-      .send({ expectedCollectionRevision: 0 })
-      .expect(409);
+    await owner.agent.post(`${url}/older`).send({ expectedCollectionRevision: 0 }).expect(409);
     expect(readComments).toHaveBeenCalledTimes(1);
     readComments.mockResolvedValueOnce({ messages: [message(1), message(0)], after: null });
-    await owner.agent
-      .post(url + "/older")
-      .send({ expectedCollectionRevision: 1 })
-      .expect(200);
+    await owner.agent.post(`${url}/older`).send({ expectedCollectionRevision: 1 }).expect(200);
     expect(readComments.mock.calls.at(-1)?.slice(1)).toEqual([
       "instagram:88",
       "17999999999999999",
       "privateCursor",
     ]);
     const older = await owner.agent
-      .get(url + "/messages")
+      .get(`${url}/messages`)
       .query({ cursor: first.messages.nextCursor })
       .expect(200);
     expect(older.body.rows.map((v: { body: string }) => v.body)).toEqual(["Clay 1"]);
     const latest = await detail();
     await owner.agent
-      .post(url + "/state")
+      .post(`${url}/state`)
       .send({ action: "resolve", expectedActivityRevision: latest.conversation.activityRevision })
       .expect(200);
     expect((await collect().expect(200)).body.resolved).toBe(true);
@@ -549,7 +551,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
     expect(list.body.rows).toHaveLength(1);
     expect(list.body.rows[0].platform).toBe("instagram_native");
     await owner.agent
-      .post(url + "/replies")
+      .post(`${url}/replies`)
       .send({
         operationKey: randomUUID(),
         senderPreviewId: randomUUID(),

@@ -242,6 +242,12 @@ it("exports normalized inbox data and reply evidence without private sender proo
   expect(WORKSPACE_EXPORT_TABLES.find((entry) => entry.key === "inboxReplies")?.fields).toContain(
     "externalMessageId",
   );
+  expect(
+    WORKSPACE_EXPORT_TABLES.find((entry) => entry.key === "inboxConversations")?.fields,
+  ).not.toContain("instagramCursorEncrypted");
+  expect(WORKSPACE_EXPORT_TABLES.find((entry) => entry.key === "inboxMessages")?.fields).toContain(
+    "instagramCommentId",
+  );
   expect(WORKSPACE_EXPORT_OMISSIONS.inboxSenderPreviews).toBeDefined();
   expect(WORKSPACE_EXPORT_OMISSIONS.inboxCollectionClaims).toBeDefined();
 });

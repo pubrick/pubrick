@@ -58,7 +58,8 @@ export type InboxReplyStatus = (typeof INBOX_REPLY_STATUSES)[number];
 export type InboxConversationDto = {
   id: string;
   publicationId: string;
-  postUrl: string;
+  platform?: "instagram_native" | "telegram";
+  postUrl: string | null;
   title: string;
   activityRevision: number;
   unread: boolean;
@@ -73,7 +74,8 @@ export type InboxConversationDto = {
 export type InboxConversationPageDto = { rows: InboxConversationDto[]; nextCursor: string | null };
 export type InboxMessageDto = {
   id: string;
-  providerMessageId: number;
+  providerMessageId: number | string;
+  username?: string;
   body: string;
   bodyTruncated: boolean;
   revision: number;
@@ -114,7 +116,9 @@ export type InboxPublicationDto = {
   id: string;
   title: string;
   channelName: string;
-  url: string;
+  platform?: "instagram_native" | "telegram";
+  canCollect?: boolean;
+  url: string | null;
   createdAt: string;
 };
 export type InboxPublicationsPageDto = { rows: InboxPublicationDto[]; nextCursor: string | null };
@@ -124,7 +128,8 @@ export const inboxConversationDtoSchema = z
   .object({
     id: z.uuid(),
     publicationId: z.uuid(),
-    postUrl: z.url(),
+    platform: z.enum(["instagram_native", "telegram"]).optional(),
+    postUrl: z.url().nullable(),
     title: z.string(),
     activityRevision: revision,
     unread: z.boolean(),
@@ -136,7 +141,8 @@ export const inboxConversationDtoSchema = z
     latestWindowLimit: z.literal(50),
     collectionError: z.string().nullable(),
   })
-  .strict();
+  .strict()
+  .refine((row) => (row.platform === "instagram_native") === (row.postUrl === null));
 export const inboxConversationPageDtoSchema = z
   .object({
     rows: z.array(inboxConversationDtoSchema).max(INBOX_PAGE_SIZE),
@@ -146,7 +152,8 @@ export const inboxConversationPageDtoSchema = z
 export const inboxMessageDtoSchema = z
   .object({
     id: z.uuid(),
-    providerMessageId: z.number().int().positive(),
+    providerMessageId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,30}$/)]),
+    username: z.string().min(1).max(128).optional(),
     body: z.string().max(4000),
     bodyTruncated: z.boolean(),
     revision,
@@ -201,4 +208,9 @@ export const inboxDetailDtoSchema = z
     canCollect: z.boolean(),
     blockedReply: z.boolean(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (row) =>
+      row.conversation.platform !== "instagram_native" ||
+      (!row.canReply && !row.blockedReply && row.replies.length === 0),
+  );

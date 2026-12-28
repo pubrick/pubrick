@@ -587,6 +587,8 @@ export const API_ERROR_CODES = [
    */
   "invalid_request",
   "inbox_account_unavailable",
+  "inbox_instagram_access",
+  "inbox_instagram_failed",
   "inbox_target_changed",
   "inbox_message_changed",
   "inbox_snapshot_changed",

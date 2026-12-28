@@ -828,17 +828,17 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
       ...basic,
       credentials: {
         ...basic.credentials,
-        scopes: basic.credentials.scopes + " " + comment + " instagram_business_manage_insights",
+        scopes: `${basic.credentials.scopes} ${comment} instagram_business_manage_insights`,
       },
     };
     const first = await begin(value, provider, undefined, undefined, false, true);
     expect(new URL(first.response.body.authorizationUrl).searchParams.get("scope")).toBe(
-      "instagram_business_basic,instagram_business_content_publish," + comment,
+      `instagram_business_basic,instagram_business_content_publish,${comment}`,
     );
     connect.mockResolvedValueOnce(structuredClone(full));
     const { body } = await complete(value, first);
     expect((await stored(value, body.channelId)).scopes).toBe(
-      basic.credentials.scopes + " " + comment,
+      `${basic.credentials.scopes} ${comment}`,
     );
     const both = await begin(value, provider, body.channelId, 1, true, true);
     connect.mockResolvedValueOnce(structuredClone(full));
