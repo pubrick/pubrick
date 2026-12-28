@@ -734,6 +734,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
     expect((await send(await input()).expect(200)).body.status).toBe("failed");
     expect(writeComment).toHaveBeenCalledTimes(5);
     // A delayed commit acknowledgement must never dispatch after the recovery window.
+    writeComment.mockResolvedValue({ status: "sent", externalId });
     const realNow = performance.now.bind(performance);
     let elapsed = 0;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + elapsed);

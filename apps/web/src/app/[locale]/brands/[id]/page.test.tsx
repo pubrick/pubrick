@@ -1586,7 +1586,8 @@ describe("Instagram reply and moderation access", () => {
   });
   it("reads back the saved permission when the response is lost", async () => {
     const saved = { ...channel, instagramActionsEnabled: false };
-    installHandlers([saved], (url, init) => {
+    installHandlers([], (url, init) => {
+      if (url.includes("/api/channels?brandId=")) return jsonResponse(200, [{ ...saved }]);
       if (url === "/api/channels/c1" && init?.method === "PATCH") {
         saved.instagramActionsEnabled = true;
         throw new TypeError("Connection closed");
