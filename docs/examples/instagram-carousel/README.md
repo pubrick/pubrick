@@ -14,6 +14,19 @@ A studio is preparing a short Instagram introduction to an object in a museum co
 
 The initial slide suggestions use whole excerpts of the saved text. Long passages may need to be condensed by the editor. Edits to the carousel are stored separately from the master post. The package can be prepared without a Meta account or a model call.
 
+## Adapt the same slides for LinkedIn
+
+After saving the carousel, open **Edit LinkedIn PDF**. Call the document
+**How curators read a tea bowl** and replace the Instagram caption with
+“Three details for museum educators to explore with visitors.” Check that the
+photograph still opens the sequence. Save and approve the PDF, then download
+it. The three portrait pages should follow the order you saved. Reopen
+Instagram to check that the original caption is still there.
+
+![The LinkedIn editor shows a tea bowl cover, three slide previews, an approved PDF and a separate LinkedIn caption](linkedin-document.png)
+
+See [LinkedIn publishing](../../linkedin.md) for company Page setup and manual upload.
+
 ## Source and image rights
 
 *Black Raku Tea Bowl*, Japan, early 17th century. The Metropolitan Museum of Art, Rogers Fund, 1917, accession 17.118.74. The museum marks this photograph as public domain and makes it available under CC0 through its Open Access program. The bowl belongs to the museum collection. [Collection record](https://www.metmuseum.org/art/collection/search/62898) · [Open Access policy](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access) · [Original photograph](https://images.metmuseum.org/CRDImages/as/web-large/DP247421.jpg).

@@ -16,7 +16,7 @@ import { ApiError, api, apiBlob, errorMessage } from "@/lib/api";
 import { seedInstagramStudio } from "@/lib/instagram-studio-seed";
 import { InstagramNativeHandoff, type NativeHandoffProps } from "./instagram-native-handoff";
 import {
-  downloadStudioZip,
+  downloadStudioFile,
   StudioMediaPicker,
   useStudioNavigationGuard,
 } from "./instagram-studio-controls";
@@ -257,7 +257,7 @@ function StudioEditor({
           body: JSON.stringify({ expectedRevision }),
           signal: activeExport.current.signal,
         });
-        if (live.current) downloadStudioZip(file, `instagram-${format}-${contentId}.zip`);
+        if (live.current) downloadStudioFile(file, `instagram-${format}-${contentId}.zip`);
       }
     } catch (cause) {
       if (!live.current) return;

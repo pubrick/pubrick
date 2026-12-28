@@ -27,6 +27,7 @@ export * from "./instagram-carousels.js";
 export * from "./instagram-studios.js";
 export * from "./knowledge.js";
 export * from "./linkedin-connections.js";
+export * from "./linkedin-documents.js";
 export * from "./media.js";
 export * from "./media-cleanup.js";
 export * from "./memorable-dates.js";

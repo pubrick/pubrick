@@ -36,10 +36,10 @@ export class LinkedInConnectionsService {
   }
   async start(orgId: string, intent: LinkedInAuthorizationStart) {
     const runtime = this.runtime();
-    const authorization = new LinkedInOAuthClient(runtime.application).begin(runtime.redirectUri);
-    await this.connections.start(orgId, intent, authorization);
-    // Persistence is committed before this URL can leave the server.
-    return { authorizationUrl: authorization.authorizationUrl };
+    const client = new LinkedInOAuthClient(runtime.application);
+    return this.connections.start(orgId, intent, (organizationId) =>
+      client.begin(runtime.redirectUri, organizationId),
+    );
   }
   async complete(orgId: string, rawParameters: string) {
     const runtime = this.runtime();
@@ -49,12 +49,25 @@ export class LinkedInConnectionsService {
       throw conflict("linkedin_authorization_invalid", "Start a new LinkedIn connection request");
     const request = await this.connections.consume(orgId, states[0] as string);
     try {
-      const connection = await new LinkedInOAuthClient(runtime.application).exchange({
+      const expectedNonce = this.connections.nonce(orgId, request);
+      const member = await new LinkedInOAuthClient(runtime.application).exchange({
         expectedState: states[0] as string,
-        expectedNonce: this.connections.nonce(orgId, request),
+        expectedNonce,
         parameters,
         redirectUri: runtime.redirectUri,
       });
+      // The OAuth identity is the acting member. Only server-bound intent chooses the author.
+      const connection =
+        request.organizationId === null
+          ? member
+          : {
+              credentials: {
+                ...member.credentials,
+                memberUrn: member.credentials.authorUrn,
+                authorUrn: `urn:li:organization:${request.organizationId}`,
+              },
+              account: "",
+            };
       const proof = await linkedinPublisher.verify(connection.credentials, {
         linkedin: runtime.application,
       });
@@ -69,14 +82,34 @@ export class LinkedInConnectionsService {
           );
         throw badRequest(
           "linkedin_authorization_failed",
-          "LinkedIn did not confirm personal publishing permission for this application",
+          "LinkedIn did not confirm publishing permission for this application",
         );
       }
       if (proof.target !== connection.credentials.authorUrn)
         throw badRequest(
           "linkedin_authorization_failed",
-          "LinkedIn did not confirm the authorized personal account",
+          "LinkedIn did not confirm the authorized destination",
         );
+      if (request.organizationId !== null) {
+        const secrets = [
+          member.credentials.accessToken,
+          member.credentials.refreshToken,
+          runtime.application.clientSecret,
+          expectedNonce,
+          states[0],
+          parameters.get("code"),
+        ];
+        if (
+          !proof.account.trim() ||
+          proof.account.length > 300 ||
+          secrets.some((secret) => secret && proof.account.includes(secret))
+        )
+          throw badRequest(
+            "linkedin_authorization_failed",
+            "LinkedIn returned an unusable Page name",
+          );
+        connection.account = proof.account;
+      }
       const channelId = await this.connections.finish(orgId, request, connection);
       return linkedinAuthorizationCompletedSchema.parse({
         brandId: request.brandId,

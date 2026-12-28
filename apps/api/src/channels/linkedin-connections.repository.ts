@@ -30,6 +30,7 @@ const STATE_COLUMNS = {
   channelId: schema.linkedinAuthorizationRequests.channelId,
   expectedGeneration: schema.linkedinAuthorizationRequests.expectedGeneration,
   expectedTarget: schema.linkedinAuthorizationRequests.expectedTarget,
+  organizationId: schema.linkedinAuthorizationRequests.organizationId,
   name: schema.linkedinAuthorizationRequests.name,
   locale: schema.linkedinAuthorizationRequests.locale,
 };
@@ -127,11 +128,9 @@ export class LinkedInConnectionsRepository {
   async start(
     orgId: string,
     intent: LinkedInAuthorizationStart,
-    authorization: LinkedInOAuthAuthorization,
+    begin: (organizationId: string | null) => LinkedInOAuthAuthorization,
   ) {
-    const hash = stateHash(authorization.state);
-    const nonceEncrypted = encryptJson({ nonce: authorization.nonce }, env.APP_ENCRYPTION_KEY);
-    await db.transaction(async (tx) => {
+    return db.transaction(async (tx) => {
       await this.admission(tx, orgId);
       const actor = await this.authorize(tx, orgId, intent.brandId);
       const channel =
@@ -144,6 +143,17 @@ export class LinkedInConnectionsRepository {
               intent.expectedGeneration,
             )
           : null;
+      // Resolve the destination under the channel lock before building the local
+      // redirect. No external request runs while this transaction is open.
+      const organizationId = channel
+        ? (channel.target?.match(/^urn:li:organization:([1-9][0-9]{0,30})$/)?.[1] ?? null)
+        : (intent.organizationId ?? null);
+      const authorization = begin(organizationId);
+      const hash = stateHash(authorization.state);
+      const nonceEncrypted = encryptJson(
+        { nonce: authorization.nonce, ...(organizationId && { organizationId }) },
+        env.APP_ENCRYPTION_KEY,
+      );
       await tx
         .delete(schema.linkedinAuthorizationRequests)
         .where(
@@ -176,11 +186,13 @@ export class LinkedInConnectionsRepository {
         channelId: channel?.id ?? null,
         expectedGeneration: channel?.generation ?? null,
         expectedTarget: channel?.target ?? null,
+        organizationId,
         name: intent.name,
         locale: intent.locale,
         createdAt,
         expiresAt: new Date(createdAt.getTime() + LINKEDIN_AUTHORIZATION_TTL_SECONDS * 1000),
       });
+      return { authorizationUrl: authorization.authorizationUrl };
     });
   }
 
@@ -245,13 +257,17 @@ export class LinkedInConnectionsRepository {
     // orgId first even for this internal helper; never decrypt an unbound browser-supplied record.
     actorFor(orgId);
     try {
-      const value = decryptJson<{ nonce?: unknown }>(
+      const { nonce, organizationId } = decryptJson<{ nonce?: unknown; organizationId?: unknown }>(
         request.nonceEncrypted,
         env.APP_ENCRYPTION_KEY,
-      ).nonce;
-      if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(value))
-        throw new Error("invalid nonce");
-      return value;
+      );
+      if (
+        typeof nonce !== "string" ||
+        !/^[A-Za-z0-9_-]{43,128}$/.test(nonce) ||
+        (organizationId ?? null) !== request.organizationId
+      )
+        throw new Error("invalid nonce or Page");
+      return nonce;
     } catch {
       throw conflict("linkedin_authorization_invalid", "Start a new LinkedIn connection request");
     }
@@ -285,10 +301,10 @@ export class LinkedInConnectionsRepository {
         )
           throw conflict(
             "channel_target_changed",
-            "Reconnect the same personal account; another destination needs a new channel",
+            "Reconnect the same LinkedIn destination; another destination needs a new channel",
           );
         const [state] = await tx
-          .select({ id: schema.linkedinAuthorizationRequests.id })
+          .select(STATE_COLUMNS)
           .from(schema.linkedinAuthorizationRequests)
           .where(
             and(
@@ -301,7 +317,16 @@ export class LinkedInConnectionsRepository {
             ),
           )
           .for("update");
-        if (!state)
+        if (
+          !state ||
+          state.organizationId !== request.organizationId ||
+          state.expectedTarget !== request.expectedTarget ||
+          state.channelId !== request.channelId ||
+          state.expectedGeneration !== request.expectedGeneration ||
+          state.brandId !== request.brandId ||
+          (request.organizationId !== null &&
+            connection.credentials.authorUrn !== `urn:li:organization:${request.organizationId}`)
+        )
           throw conflict(
             "linkedin_authorization_invalid",
             "Start a new LinkedIn connection request",

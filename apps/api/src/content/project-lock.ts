@@ -5,7 +5,7 @@ import type { db } from "../db";
 
 const { contentItems } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-export async function lockInstagramProjectItem(tx: Tx, orgId: string, contentItemId: string) {
+export async function lockProjectItem(tx: Tx, orgId: string, contentItemId: string) {
   // Parent deletes can reach the media branch of their cascade before
   // content. Admit the write before locking children in either branch.
   const [organization] = await tx

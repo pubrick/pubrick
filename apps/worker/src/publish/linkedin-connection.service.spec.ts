@@ -15,7 +15,7 @@ const receipt = {
   externalId: "urn:li:share:123",
   externalUrl: "https://www.linkedin.com/feed/update/urn:li:share:123/",
 };
-function fixture(current: boolean) {
+function fixture(current: boolean, saved = credentials, destination = saved.authorUrn) {
   const adaptation: LoadedAdaptation = {
     id: job.adaptationId,
     orgId: job.orgId,
@@ -27,7 +27,7 @@ function fixture(current: boolean) {
     itemTitle: "Title",
     itemBrandId: "brand",
     channelBrandId: "brand",
-    connectionTarget: credentials.authorUrn,
+    connectionTarget: destination,
     coverMediaId: null,
     coverAuthorizedId: null,
     itemStatus: "approved",
@@ -42,7 +42,7 @@ function fixture(current: boolean) {
     claimSend: vi.fn().mockResolvedValue(claim),
     managedCredentialSnapshot: vi
       .fn()
-      .mockResolvedValue({ credentials, generation: 4, target: credentials.authorUrn }),
+      .mockResolvedValue({ credentials: saved, generation: 4, target: saved.authorUrn }),
     credentials: vi.fn(),
     linkedInSendCurrent: vi.fn().mockResolvedValue(current),
     markPublished: vi.fn().mockResolvedValue(true),
@@ -89,6 +89,38 @@ describe("LinkedIn managed credential send admission", () => {
     );
     expect(create).toHaveBeenCalledOnce();
     expect(repo.markPublished).toHaveBeenCalledOnce();
+  });
+  it("puts the Page URN through the same final connection fence", async () => {
+    const page = {
+      ...credentials,
+      memberUrn: credentials.authorUrn,
+      authorUrn: "urn:li:organization:1234",
+    };
+    const { repo, service, create } = fixture(true, page);
+    await service.handle(job);
+    expect(repo.linkedInSendCurrent).toHaveBeenCalledWith(
+      job.orgId,
+      "linkedin-channel",
+      4,
+      page.authorUrn,
+      job.adaptationId,
+      claim,
+    );
+    expect(create).toHaveBeenCalledOnce();
+  });
+  it("blocks personal credentials on a Page delivery before provider access", async () => {
+    const { repo, service, publish } = fixture(true, credentials, "urn:li:organization:1234");
+    await service.handle(job);
+    expect(publish).not.toHaveBeenCalled();
+    expect(repo.markFailed).toHaveBeenCalledWith(
+      job.orgId,
+      job.adaptationId,
+      expect.any(String),
+      "credentials_invalid",
+      { status: "publishing", attemptCount: 1 },
+      "failed",
+      claim,
+    );
   });
   it("never creates or records a publication after disconnect/rotation or a lost claim", async () => {
     const { repo, service, create } = fixture(false);

@@ -11,6 +11,13 @@ Every transaction that takes row locks on more than one of these tables takes
 them in that order. A transaction that needs only some of them skips the rest;
 it never goes backwards.
 
+Instagram projects and LinkedIn documents serialize edits and approval on the
+content row, after organization and brand key-share locks. The LinkedIn document
+reads the Page identity without locking channels. It stores a public name and
+URN for manual handoff and never enqueues publication. Image references take
+key-share locks in media ID order. A deferred media foreign key permits parent
+cascades while protecting images still used by a saved document.
+
 The dated-topic planner, topic edits, and manual calendar writers serialize on
 the brand row with `FOR NO KEY UPDATE` before touching topics or calendar slots.
 Calendar admission takes `brands FOR KEY SHARE` before its slot `FOR UPDATE`

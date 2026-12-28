@@ -14,7 +14,7 @@ import { authorizeRequestActor } from "../request-authority-admission";
 import { tenantQuotaMode, withQuotaErrors } from "../tenant-quota";
 import { deliveryOutcomeSql } from "./delivery-outcome.sql";
 import type { OutputFile } from "./instagram-native-files";
-import { lockInstagramProjectItem } from "./instagram-project-lock";
+import { lockProjectItem } from "./project-lock";
 
 export const selectedDestination = z.strictObject({
   expectedAssetId: z.uuid().nullable(),
@@ -55,7 +55,7 @@ async function lockDestination(tx: Tx, s: Selection) {
     .where(and(eq(a.orgId, s.orgId), eq(a.contentItemId, s.itemId), eq(a.id, s.adaptationId)))
     .for("update", { of: a });
   if (!aRow) throw notFound("adaptation_not_found", "Instagram destination not found");
-  const item = await lockInstagramProjectItem(tx, s.orgId, s.itemId);
+  const item = await lockProjectItem(tx, s.orgId, s.itemId);
   if (item.brandId !== aRow.brandId)
     throw notFound("adaptation_not_found", "Instagram destination not found");
   if (

@@ -7,7 +7,7 @@ import {
   renderCarouselSlide,
 } from "@/lib/instagram-carousel-export";
 import { act, fireEvent, render, screen, waitFor } from "@/test/render";
-import { InstagramCarousel } from "./instagram-carousel";
+import { InstagramCarousel, LinkedInDocumentCard } from "./instagram-carousel";
 
 const first = { id: "00000000-0000-4000-8000-000000000001", text: "Thrown by hand", mediaId: null };
 const second = { id: "00000000-0000-4000-8000-000000000002", text: "Two glazes", mediaId: null };
@@ -230,5 +230,53 @@ describe("Instagram carousel editor", () => {
     await act(async () => resolve(new Blob(["jpeg"])));
     expect(download).not.toHaveBeenCalled();
     expect(buildCarouselZip).not.toHaveBeenCalled();
+  });
+});
+
+describe("LinkedIn document handoff", () => {
+  const urn = "urn:li:organization:42";
+  const pdf = {
+    ...record,
+    reviewed: true,
+    pageUrn: urn,
+    pageName: "Museum",
+    documentTitle: "A closer look",
+  };
+  const path = "/api/content/post/linkedin-document";
+  it("rechecks the reviewed revision before copying and blocks stale downloads", async () => {
+    vi.mocked(api).mockImplementation(async (route) => {
+      if (route === path) return pdf as never;
+      if (route === "/api/channels?brandId=brand")
+        return ["Old name", "Museum"].map((account, index) => ({
+          id: String(2 - index),
+          platform: "linkedin",
+          connectionTarget: urn,
+          connection: { account, state: "connected" },
+        })) as never;
+      if (route === `${path}/export`)
+        throw new ApiError(409, "Server changed", false, "linkedin_document_changed");
+      return [] as never;
+    });
+    render(<LinkedInDocumentCard {...input} linkedin={{ canApprove: false }} />);
+    fireEvent.click(screen.getByText("Edit LinkedIn PDF"));
+    expect(await screen.findByLabelText("Company Page")).toHaveValue(urn);
+    expect(screen.queryByText(/Old name/)).toBeNull();
+    expect(screen.getByText(/Museum.*42/)).toBeVisible();
+    expect(screen.queryByText("Approve PDF")).toBeNull();
+    fireEvent.click(screen.getByText("Copy post text"));
+    expect(await screen.findByText(/The LinkedIn version has changed/)).toBeVisible();
+    expect(screen.getByText("Download PDF")).toBeDisabled();
+    expect(screen.queryByText("Copy post text")).toBeNull();
+  });
+  it("keeps a disconnected destination visible instead of switching to a personal profile", async () => {
+    vi.mocked(api).mockImplementation(async (route) => (route === path ? pdf : []) as never);
+    render(<LinkedInDocumentCard {...input} linkedin={{ canApprove: true }} />);
+    fireEvent.click(screen.getByText("Edit LinkedIn PDF"));
+    expect(await screen.findByLabelText("Company Page")).toHaveValue(urn);
+    expect(screen.getByText(/This Page is unavailable/)).toBeVisible();
+    expect(screen.getByText("Download PDF")).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Company Page"), { target: { value: "" } });
+    expect(screen.getByText("Save PDF version")).toBeEnabled();
+    expect(screen.getByText("Download PDF")).toBeDisabled();
   });
 });

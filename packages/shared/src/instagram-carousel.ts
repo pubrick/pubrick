@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasNulByte, NO_NUL_BYTE_MESSAGE } from "./dto/text.js";
 import { PLATFORM_MAX_TEXT_LENGTH } from "./platform-limits.js";
 
 export const INSTAGRAM_CAROUSEL_LIMITS = {
@@ -11,7 +12,10 @@ export const INSTAGRAM_CAROUSEL_LIMITS = {
 const uuid = z.uuid().toLowerCase();
 const slide = z.strictObject({
   id: uuid,
-  text: z.string().max(INSTAGRAM_CAROUSEL_LIMITS.slideText),
+  text: z
+    .string()
+    .max(INSTAGRAM_CAROUSEL_LIMITS.slideText)
+    .refine((value) => !hasNulByte(value), NO_NUL_BYTE_MESSAGE),
   mediaId: uuid.nullable(),
 });
 const project = {
@@ -23,7 +27,10 @@ const project = {
       (slides) => new Set(slides.map((entry) => entry.id)).size === slides.length,
       "Slide IDs must be unique",
     ),
-  caption: z.string().max(INSTAGRAM_CAROUSEL_LIMITS.caption),
+  caption: z
+    .string()
+    .max(INSTAGRAM_CAROUSEL_LIMITS.caption)
+    .refine((value) => !hasNulByte(value), NO_NUL_BYTE_MESSAGE),
 };
 export const instagramCarouselSaveSchema = z.strictObject({
   ...project,

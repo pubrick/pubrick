@@ -1,17 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { schema } from "@pubrick/db";
 import type { InstagramCarousel, InstagramCarouselSave } from "@pubrick/shared";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { conflict, notFound } from "../api-error";
 import { db } from "../db";
-import { lockInstagramProjectItem } from "./instagram-project-lock";
+import { lockCarouselImages } from "./carousel-media";
+import { lockProjectItem } from "./project-lock";
 
-const {
-  contentItems,
-  instagramCarousels: projects,
-  instagramCarouselSlides: slides,
-  mediaAssets,
-} = schema;
+const { contentItems, instagramCarousels: projects, instagramCarouselSlides: slides } = schema;
 
 @Injectable()
 export class InstagramCarouselRepository {
@@ -45,7 +41,7 @@ export class InstagramCarouselRepository {
     data: InstagramCarouselSave,
   ): Promise<InstagramCarousel> {
     return db.transaction(async (tx) => {
-      const item = await lockInstagramProjectItem(tx, orgId, contentItemId);
+      const item = await lockProjectItem(tx, orgId, contentItemId);
       const projectScope = and(
         eq(projects.orgId, orgId),
         eq(projects.contentItemId, contentItemId),
@@ -60,26 +56,7 @@ export class InstagramCarouselRepository {
           "The carousel was changed in another session. Reload its saved version.",
         );
       }
-      const mediaIds = [
-        ...new Set(data.slides.flatMap((slide) => (slide.mediaId ? [slide.mediaId] : []))),
-      ];
-      if (mediaIds.length) {
-        const assets = await tx
-          .select({ id: mediaAssets.id })
-          .from(mediaAssets)
-          .where(
-            and(
-              eq(mediaAssets.orgId, orgId),
-              eq(mediaAssets.brandId, item.brandId),
-              eq(mediaAssets.kind, "image"),
-              inArray(mediaAssets.id, mediaIds),
-            ),
-          )
-          .orderBy(asc(mediaAssets.id))
-          .for("key share");
-        if (assets.length !== mediaIds.length)
-          throw notFound("media_not_found", "Image not found in this brand");
-      }
+      await lockCarouselImages(tx, orgId, item.brandId, data.slides);
       const revision = data.expectedRevision + 1;
       const header = { revision, caption: data.caption };
       if (current) {

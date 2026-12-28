@@ -39,7 +39,114 @@ function install(
     return body(200, {});
   });
 }
-describe("brand LinkedIn personal connection entry", () => {
+describe("brand LinkedIn connection entry", () => {
+  it("requires a numeric Page ID and keeps all digits in the initial authorization", async () => {
+    const requests: unknown[] = [];
+    install(undefined, (init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return body(200, {
+        authorizationUrl: "https://www.linkedin.com/oauth/v2/authorization?state=fixture",
+      });
+    });
+    await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByRole("combobox"), "linkedin");
+    await user.type(screen.getByLabelText(en.Channels.namePlaceholder), "Team");
+    const personal = screen.getByRole("radio", { name: en.LinkedIn.personal });
+    expect(personal).toBeChecked();
+    personal.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: en.LinkedIn.page })).toBeChecked();
+    expect(screen.queryByText(en.LinkedIn.connectHint)).not.toBeInTheDocument();
+    expect(screen.getByText(en.LinkedIn.pageHint)).toBeVisible();
+    const id = screen.getByRole("textbox", { name: en.LinkedIn.organizationId });
+    expect(id).toHaveAccessibleDescription(en.LinkedIn.organizationHint);
+    const connect = screen.getByRole("button", { name: en.LinkedIn.connect });
+    expect(connect).toBeDisabled();
+    for (const invalid of ["my-company", "0", "01234", "9".repeat(32)]) {
+      await user.clear(id);
+      await user.paste(invalid);
+      expect(id).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(en.LinkedIn.organizationInvalid)).toBeVisible();
+      expect(connect).toBeDisabled();
+      await user.keyboard("{Enter}");
+    }
+    expect(requests).toEqual([]);
+    const organizationId = "900719925474099312345";
+    await user.clear(id);
+    await user.paste(` ${organizationId} `);
+    expect(screen.queryByText(en.LinkedIn.organizationInvalid)).not.toBeInTheDocument();
+    await user.click(connect);
+    expect(requests).toEqual([{ brandId, name: "Team", locale: "en", organizationId }]);
+    expect(linkedinAuthorizationStartSchema.parse(requests[0])).toEqual(requests[0]);
+    expect(openLinkedInAuthorization).toHaveBeenCalledOnce();
+  });
+
+  it("drops the Page target when switching back to a personal profile", async () => {
+    const requests: unknown[] = [];
+    install(undefined, (init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return body(200, {
+        authorizationUrl: "https://www.linkedin.com/oauth/v2/authorization?state=fixture",
+      });
+    });
+    await renderAsync(<Page params={Promise.resolve({ id: brandId })} />, { locale: "ru" });
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByRole("combobox"), "linkedin");
+    await user.type(screen.getByLabelText(ru.Channels.namePlaceholder), "Анна");
+    await user.click(screen.getByRole("radio", { name: ru.LinkedIn.page }));
+    await user.type(screen.getByLabelText(ru.LinkedIn.organizationId), "12345");
+    await user.click(screen.getByRole("radio", { name: ru.LinkedIn.personal }));
+    expect(screen.queryByLabelText(ru.LinkedIn.organizationId)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: ru.LinkedIn.connect }));
+    expect(requests).toEqual([{ brandId, name: "Анна", locale: "ru" }]);
+    expect(linkedinAuthorizationStartSchema.parse(requests[0])).toEqual(requests[0]);
+  });
+
+  it("shows the saved Page identity and reconnects only by channel and generation", async () => {
+    const requests: unknown[] = [];
+    install(undefined, (init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return body(200, {
+        authorizationUrl: "https://www.linkedin.com/oauth/v2/authorization?state=fixture",
+      });
+    });
+    const original = vi.mocked(fetch).getMockImplementation();
+    if (!original) throw new Error("fixture fetch missing");
+    const channelId = "250b3665-6484-4c6f-bf08-6f8f9a96e544";
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input).includes("/api/channels?brandId=")
+        ? body(200, [
+            {
+              id: channelId,
+              name: "Publishing team",
+              platform: "linkedin",
+              connectionTarget: "urn:li:organization:1234",
+              connection: {
+                state: "expired",
+                generation: 4,
+                account: "Acorn Publishing",
+                scopes: "rw_organization_admin w_organization_social",
+                expiresAt: "2026-01-01T00:00:00Z",
+                connectedAt: null,
+                disconnectedAt: null,
+              },
+            },
+          ])
+        : original(input, init),
+    );
+    await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
+    expect(await screen.findByText("Acorn Publishing")).toBeVisible();
+    expect(screen.getByText(en.LinkedIn.pageCapability.replace("{id}", "1234"))).toBeVisible();
+    expect(screen.queryByText(en.LinkedIn.capability)).not.toBeInTheDocument();
+    expect(screen.queryByText(/urn:li:organization/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: en.LinkedIn.reconnect }));
+    expect(requests).toEqual([
+      { brandId, name: "Publishing team", locale: "en", channelId, expectedGeneration: 4 },
+    ]);
+    expect(linkedinAuthorizationStartSchema.parse(requests[0])).toEqual(requests[0]);
+  });
+
   it("shows expired authorization without a contradictory healthy cached badge", async () => {
     install();
     const original = vi.mocked(fetch).getMockImplementation();

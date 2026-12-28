@@ -373,13 +373,13 @@ uncertain create-record response is not retried automatically; inspect the
 account before trying again. See Bluesky's
 [post and image guide](https://docs.bsky.app/docs/tutorials/creating-a-post).
 
-## Connect a LinkedIn personal account
+## Connect a LinkedIn profile or company Page
 
 Native LinkedIn uses a server-configured confidential application and an OAuth
 connection owned by an organization manager. See [LinkedIn setup and token
 lifecycle](linkedin.md) for required products, the fixed HTTPS callback,
-expiration, reconnection and safe delivery recovery. Media and company pages
-are not supported.
+expiration, reconnection and safe delivery recovery. Native publishing supports public text.
+[PDF carousel export](linkedin.md#prepare-a-pdf-carousel) also works without OAuth.
 
 ## Connect a Mastodon account
 

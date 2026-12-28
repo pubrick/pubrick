@@ -113,7 +113,7 @@ export const channels = pgTable(
     ),
     check(
       "channels_linkedin_target_check",
-      sql`${t.platform} <> 'linkedin' or (${t.connectionTarget} is not null and ${t.connectionTarget} ~ '^urn:li:person:[A-Za-z0-9_-]{1,200}$')`,
+      sql`${t.platform} <> 'linkedin' or (${t.connectionTarget} is not null and ${t.connectionTarget} ~ '^urn:li:(person:[A-Za-z0-9_-]{1,200}|organization:[1-9][0-9]{0,30})$')`,
     ),
     check(
       "channels_connection_target_check",

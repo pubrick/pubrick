@@ -1,15 +1,42 @@
-# LinkedIn personal publishing
+# LinkedIn profiles, company Pages and PDF carousels
 
-Pubrick connects a personal LinkedIn account through OAuth and publishes public
-text posts with the official Posts API. Company pages, media uploads, analytics,
-inbox access and automatic token refresh are not supported by this connection.
+Choose the delivery mode before you start. Pubrick can publish approved public
+text through OAuth. For a PDF carousel, download the file and upload it yourself.
+PDF export works without a LinkedIn application.
+
+## Prepare a PDF carousel
+
+1. Open a post and choose **Edit LinkedIn PDF**. The first time, Pubrick copies
+   the most recently saved Instagram carousel, including its photos and order.
+   Save Instagram edits first if you want to carry them over. If there is no
+   saved carousel, the editor starts from the post title and body.
+2. Enter a document title and choose a connected **Company Page** by name and ID,
+   or leave **Choose on LinkedIn** for a manual destination. This selection is a
+   reminder for the person uploading the file. It never schedules a post.
+3. Edit the LinkedIn text and preview each slide. Pubrick supports 2–10 portrait
+   slides, up to 140 characters per slide, a 58-character document title and
+   2,200 characters of accompanying text. These are editor limits. The PDF
+   contains one rendered image per page. The caption stays separate.
+4. Choose **Save PDF version**. An editor or another team member with approval
+   rights can then **Approve PDF**. Saving changes requires fresh approval.
+   Instagram approval and the original slides stay intact. Changes to Instagram
+   after the first PDF save do not overwrite the LinkedIn copy.
+5. Choose **Download PDF** and **Copy post text**. In LinkedIn, confirm the
+   posting identity, start a document post, attach the PDF, enter the title
+   and paste the text. A download creates no publication receipt in Pubrick.
+
+If a selected Page is disconnected, reconnect it or explicitly choose another
+destination and save for approval. A lost permission never switches the author
+to a personal profile. Guest collection approval, automatic PDF upload, LinkedIn
+analytics, inbox access and automatic token refresh are outside this workflow.
 
 ## Operator setup
 
-1. Create a LinkedIn developer application and obtain access to **Share on
-   LinkedIn** (`w_member_social`) and **Sign In with LinkedIn using OpenID
-   Connect** (`openid profile`). Provider approval and account availability are
-   external requirements; installing Pubrick does not grant them.
+1. Enable **Sign In with LinkedIn using OpenID Connect** (`openid profile`).
+   For individual profiles enable **Share on LinkedIn** (`w_member_social`).
+   For company Pages request Community Management API access with
+   `rw_organization_admin` and `w_organization_social`. LinkedIn controls access
+   to these products. A profile grant alone cannot authorize a Page.
 2. Serve Pubrick at a canonical public HTTPS `PUBLIC_ORIGIN`. The API's
    `BETTER_AUTH_URL` and `WEB_ORIGIN` must identify that same root origin.
 3. Register exactly `https://your-domain/en/connections/linkedin` as an authorized
@@ -24,14 +51,17 @@ inbox access and automatic token refresh are not supported by this connection.
 ## Connect, reconnect and disconnect
 
 An organization owner or admin opens a brand's channel form, chooses LinkedIn,
-names the channel and selects **Connect**. LinkedIn returns to Pubrick, which
+names the channel and chooses a profile or company Page. For a Page, enter its
+[numeric organization ID](https://www.linkedin.com/help/linkedin/answer/a526593)
+before connecting. LinkedIn returns to Pubrick, which
 validates OAuth state, OIDC nonce and identity, then checks the application's
-actual personal publishing grant through LinkedIn token introspection. Reading an
-identity alone does not prove publishing permission.
+publishing grant through token introspection. Page connections also require
+the acting member's `ORGANIC_SHARE_CREATE` permission for the chosen organization.
+Pubrick looks up the Page name using the ID returned by LinkedIn.
 
 The channel shows the account, expiration and connection state. **Reconnect**
-renews authorization for the same personal account. Connecting a different account
-requires a new channel; a reconnect cannot change the destination of existing
+renews authorization for the same profile or Page. A different destination
+requires a new channel. Reconnecting preserves the destination of existing
 scheduled content. Concurrent reconnects and disconnects use a saved credential
 generation, so an older callback cannot overwrite a newer connection.
 
@@ -49,12 +79,11 @@ check is not evidence that an otherwise current token was revoked.
 
 ## Delivery and recovery
 
-Each send rechecks the application grant and personal identity before the create
-request. Immediately before creating the post, the worker checks that the channel
-still has the same credentials, destination and live send claim. The three
-provider requests have individual 30-second full-response deadlines, within a
-90-second provider budget. Callback exchange, identity and grant verification
-have a 120-second provider budget. No database transaction stays open while
+Before each send Pubrick rechecks the application grant, acting member and,
+for Pages, the organization permission and identity. The worker also verifies
+the credentials, destination and live send claim immediately before creation.
+Profile delivery uses three provider requests and Page delivery uses five.
+Each request has a 30-second deadline. No database transaction stays open while
 waiting for LinkedIn.
 
 A confirmed `201` receipt with a valid `x-restli-id` identifies the published post.
@@ -89,5 +118,7 @@ Official references:
 - [Native PKCE flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native)
 - [OpenID Connect identity](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2)
 - [Token introspection](https://learn.microsoft.com/en-us/linkedin/shared/authentication/token-introspection)
+- [Organization authorizations](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-authorizations/organization-authorizations)
+- [Organization lookup](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-lookup-api)
 - [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)
 - [OIDC ID token validation](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)

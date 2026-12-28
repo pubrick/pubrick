@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { submitSignup } from "./signup";
 
 // Read the archive with the same workspace dependency used for other web packages.
@@ -9,16 +9,14 @@ const requireWeb = createRequire(resolve("apps/web/package.json"));
 const { unzipSync }: { unzipSync: (bytes: Uint8Array) => Record<string, Uint8Array> } =
   requireWeb("fflate");
 
-test("a ceramics studio can edit, reopen and export an illustrated Instagram carousel", async ({
-  page,
-}) => {
+async function saveCarousel(page: Page, format: "carousel" | "pdf") {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/en/signup");
   await page.getByLabel("Name", { exact: true }).fill("Studio editor");
-  await page.getByLabel("Email", { exact: true }).fill("studio-carousel@browser.example");
+  await page.getByLabel("Email", { exact: true }).fill(`studio-${format}@browser.example`);
   await page.getByLabel("Password", { exact: true }).fill("Disposable-carousel-password-123!");
   await submitSignup(page);
-  await page.getByLabel("Organization name").fill("Ceramics studio");
+  await page.getByLabel("Organization name").fill(`Ceramics studio ${format}`);
   await page.getByRole("button", { name: "Create organization", exact: true }).click();
   await page.getByLabel("New brand name").fill("Studio notes");
   await page.getByRole("button", { name: "Create brand", exact: true }).click();
@@ -53,14 +51,21 @@ test("a ceramics studio can edit, reopen and export an illustrated Instagram car
   await page.getByRole("button", { name: "Save carousel" }).click();
   await expect(page.getByRole("button", { name: "Save carousel" })).toBeDisabled();
   await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
-  await page.reload();
-  await edit.click();
-  await expect(page.getByLabel("Instagram caption")).toHaveValue(caption);
   const expected = [
     "A closer look at a tea bowl",
     "It dates to the early 17th century.",
     "Earthenware with a black Raku glaze.",
   ];
+  return { edit, text, choose, caption, body, expected };
+}
+
+test("a ceramics studio can edit, reopen and export an illustrated Instagram carousel", async ({
+  page,
+}) => {
+  const { edit, text, choose, caption, body, expected } = await saveCarousel(page, "carousel");
+  await page.reload();
+  await edit.click();
+  await expect(page.getByLabel("Instagram caption")).toHaveValue(caption);
   const previews: Buffer[] = [];
   for (const [index, title] of expected.entries()) {
     await choose(index + 1);
@@ -88,4 +93,83 @@ test("a ceramics studio can edit, reopen and export an illustrated Instagram car
     expect(Buffer.from(bytes).equals(image)).toBe(true);
   }
   await expect(page.getByLabel("Body", { exact: true })).toHaveValue(body);
+});
+
+test("a studio adapts an approved Instagram carousel into an independently approved LinkedIn PDF", async ({
+  page,
+}) => {
+  const { caption, body, expected, edit } = await saveCarousel(page, "pdf");
+  const content = `/api/content/${new URL(page.url()).pathname.split("/").at(-1)}`;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const read = async (suffix: string) => {
+    const response = await page.request.get(content + suffix);
+    expect(response.ok(), `GET ${suffix} returned ${response.status()}`).toBe(true);
+    return response.json();
+  };
+  // A manual Instagram destination stops at the handoff. No external account is connected.
+  await button("Approve and prepare").click();
+  await expect(button("Ready for manual publishing")).toBeDisabled();
+  const approved = { status: "approved", body, adaptations: [{ status: "manual_ready" }] };
+  expect(await read("")).toMatchObject(approved);
+  const instagram = await read("/instagram-carousel");
+  expect(instagram).toMatchObject({
+    caption,
+    slides: expected.map((text, index) => ({
+      text,
+      mediaId: index === 0 ? expect.any(String) : null,
+    })),
+  });
+
+  await page.reload();
+  const title = page.getByLabel("Document title", { exact: true });
+  const post = page.getByLabel("LinkedIn post text", { exact: true });
+  const documentTitle = "How curators read a tea bowl";
+  const linkedinText = "Three details for museum educators to explore with visitors.";
+  await button("Edit LinkedIn PDF").click();
+  await expect(post).toHaveValue(caption);
+  await title.fill(documentTitle);
+  await post.fill(linkedinText);
+  await button("Save PDF version").click();
+  await expect(button("Approve PDF")).toBeEnabled();
+  const variant = {
+    documentTitle,
+    caption: linkedinText,
+    pageUrn: null,
+    slides: instagram.slides.map(({ text, mediaId }: { text: string; mediaId: string | null }) => ({
+      text,
+      mediaId,
+    })),
+  };
+  expect(await read("/linkedin-document")).toMatchObject({ ...variant, reviewed: false });
+  await expect(button("Download PDF").and(page.locator(":enabled"))).toHaveCount(0);
+  const review = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === `${content}/linkedin-document/review`,
+  );
+  await button("Approve PDF").click();
+  expect((await review).ok()).toBe(true);
+  await expect(button("Download PDF")).toBeEnabled();
+  expect(await read("/linkedin-document")).toMatchObject({ ...variant, reviewed: true });
+
+  await page.reload();
+  await button("Edit LinkedIn PDF").click();
+  await expect(title).toHaveValue(documentTitle);
+  await expect(post).toHaveValue(linkedinText);
+  const downloading = page.waitForEvent("download");
+  await button("Download PDF").click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
+  const pdf = (await readFile(await download.path())).toString("latin1");
+  expect(pdf.startsWith("%PDF-")).toBe(true);
+  // jsPDF leaves its page tree uncompressed, even when it compresses image streams.
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(expected.length);
+  expect(pdf).toContain(`/Count ${expected.length}`);
+  expect(pdf.trimEnd().endsWith("%%EOF")).toBe(true);
+
+  expect(await read("")).toMatchObject(approved);
+  expect(await read("/instagram-carousel")).toEqual(instagram);
+  await page.reload();
+  await edit.click();
+  await expect(page.getByLabel("Instagram caption", { exact: true })).toHaveValue(caption);
 });

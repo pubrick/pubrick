@@ -7,7 +7,7 @@ import { badRequest, conflict, notFound } from "../api-error";
 import { db } from "../db";
 import { holdOrganization } from "../organization-lock";
 import { authorizeRequestActor } from "../request-authority-admission";
-import { lockInstagramProjectItem } from "./instagram-project-lock";
+import { lockProjectItem } from "./project-lock";
 
 const {
   contentItems,
@@ -154,7 +154,7 @@ export class InstagramStudioRepository {
     data: InstagramStudioSave,
   ): Promise<InstagramStudio> {
     return db.transaction(async (tx) => {
-      const item = await lockInstagramProjectItem(tx, orgId, contentItemId);
+      const item = await lockProjectItem(tx, orgId, contentItemId);
       const projectScope = and(
         eq(projects.orgId, orgId),
         eq(projects.format, format),
