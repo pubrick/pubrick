@@ -1,3 +1,4 @@
+import { LINKEDIN_PAGE_SCOPES, linkedinOrganizationIdSchema } from "@pubrick/shared";
 import {
   GuardedFetchErrorCode,
   guardedFetch,
@@ -27,19 +28,25 @@ const INTROSPECT_URL = "https://www.linkedin.com/oauth/v2/introspectToken";
 const USERINFO_URL = `${API_ORIGIN}/v2/userinfo`;
 const POSTS_URL = `${API_ORIGIN}/rest/posts`;
 const PERSON_URN = /^urn:li:person:[A-Za-z0-9_-]{1,200}$/;
+const ORGANIZATION_URN = /^urn:li:organization:([1-9][0-9]{0,30})$/;
 const POST_URN = /^urn:li:(?:share|ugcPost):[1-9]\d{0,30}$/;
-const credentialsSchema = z.object({
-  accessToken: z
-    .string()
-    .min(1)
-    .max(8192)
-    .regex(/^[\x21-\x7e]+$/),
-  authorUrn: z.string().regex(PERSON_URN),
-  // OAuth lifecycle metadata remains scalar in the encrypted credential bag.
-  // Neither field is proof of a current grant: only the provider's inspector is.
-  scopes: z.string().max(2048).optional(),
-  expiresAt: z.string().max(100).optional(),
-});
+const credentialsSchema = z
+  .object({
+    accessToken: z
+      .string()
+      .min(1)
+      .max(8192)
+      .regex(/^[\x21-\x7e]+$/),
+    authorUrn: z.union([z.string().regex(PERSON_URN), z.string().regex(ORGANIZATION_URN)]),
+    memberUrn: z.string().regex(PERSON_URN).optional(),
+    // OAuth lifecycle metadata remains scalar in the encrypted credential bag.
+    // Neither field is proof of a current grant: only the provider's inspector is.
+    scopes: z.string().max(2048).optional(),
+    expiresAt: z.string().max(100).optional(),
+  })
+  .refine((value) => ORGANIZATION_URN.test(value.authorUrn) === (value.memberUrn !== undefined), {
+    message: "Only a LinkedIn Page needs a separately bound member",
+  });
 type LinkedInCredentials = z.infer<typeof credentialsSchema>;
 const applicationSchema = z.object({
   clientId: z.string().min(1).max(200),
@@ -74,14 +81,9 @@ function credentialsAndApplication(
   credentials: LinkedInCredentials,
   options?: PublisherOptions,
 ): { credentials: LinkedInCredentials; application: LinkedInApplication } {
-  if (
-    typeof credentials.authorUrn === "string" &&
-    credentials.authorUrn.startsWith("urn:li:organization:")
-  )
-    throw new PermanentPublishError("LinkedIn organization publishing is not available yet");
   const parsed = credentialsSchema.safeParse(credentials);
   if (!parsed.success)
-    throw new PermanentPublishError("LinkedIn needs an access token and a personal author URN");
+    throw new PermanentPublishError("LinkedIn requires a valid token and a bound author");
   const application = applicationSchema.safeParse(options?.linkedin);
   if (!application.success)
     throw new PermanentPublishError(
@@ -199,6 +201,76 @@ function echoesSecret(
   return value.includes(credentials.accessToken) || value.includes(application.clientSecret);
 }
 
+// LinkedIn documents both the Rest.li union field and its type name in
+// authorization responses. Accept only the organic post action and an unambiguous grant.
+const organicShare = z.object({ actionType: z.literal("ORGANIC_SHARE_CREATE") });
+const pagePermissionSchema = z.object({
+  organization: z.string(),
+  impersonator: z.string(),
+  action: z.union([
+    z.strictObject({ organizationContentAuthorizationAction: organicShare }),
+    z.strictObject({ OrganizationContentAuthorizationAction: organicShare }),
+    z.strictObject({ OrganizationContentAuthorizationActionType: organicShare }),
+  ]),
+  status: z.strictObject({ "com.linkedin.organization.Approved": z.object({}) }),
+});
+const pageLookupSchema = z.object({
+  results: z.record(
+    linkedinOrganizationIdSchema,
+    z.object({
+      id: z.union([linkedinOrganizationIdSchema, z.number().int().positive().transform(String)]),
+      localizedName: z.string().trim().min(1).max(300),
+    }),
+  ),
+});
+
+async function pageName(
+  organizationId: string,
+  memberUrn: string,
+  credentials: LinkedInCredentials,
+  application: LinkedInApplication,
+  options?: PublisherOptions,
+): Promise<string> {
+  const read = async (path: string) => {
+    const { response, deadlineAt } = await request(
+      `${API_ORIGIN}/rest/${path}`,
+      "preflight",
+      {
+        Authorization: `Bearer ${credentials.accessToken}`,
+        "LinkedIn-Version": LINKEDIN_API_VERSION,
+        "X-Restli-Protocol-Version": "2.0.0",
+      },
+      undefined,
+      options,
+    );
+    return verificationBody(response, deadlineAt);
+  };
+  // Ask for the exact permission. A role label alone cannot prove organic-post access.
+  const key = `(impersonator:${encodeURIComponent(memberUrn)},organization:${encodeURIComponent(credentials.authorUrn)},action:(organizationContentAuthorizationAction:(actionType:ORGANIC_SHARE_CREATE)))`;
+  const permission = pagePermissionSchema.safeParse(
+    await read(`organizationAuthorizations/${key}`),
+  );
+  if (
+    !permission.success ||
+    permission.data.organization !== credentials.authorUrn ||
+    permission.data.impersonator !== memberUrn
+  )
+    throw new PermanentPublishError("LinkedIn did not confirm permission to post as this Page");
+  // The full organizations endpoint requires super-admin access. Public fields
+  // from organizationsLookup also work for a Page's authorized content admins.
+  const lookup = pageLookupSchema.safeParse(
+    await read(`organizationsLookup?ids=List(${organizationId})`),
+  );
+  const page = lookup.success && lookup.data.results[organizationId];
+  if (
+    !page ||
+    page.id !== organizationId ||
+    echoesSecret(page.localizedName, credentials, application)
+  )
+    throw new PermanentPublishError("LinkedIn did not confirm the selected Page identity");
+  return page.localizedName;
+}
+
 async function publishingProof(
   credentials: LinkedInCredentials,
   application: LinkedInApplication,
@@ -229,7 +301,7 @@ async function publishingProof(
   if (token.data.client_id !== undefined && token.data.client_id !== application.clientId)
     throw new PermanentPublishError("LinkedIn token belongs to another application");
   if (token.data.auth_type !== undefined && token.data.auth_type !== "3L")
-    throw new PermanentPublishError("LinkedIn personal publishing requires a member OAuth token");
+    throw new PermanentPublishError("LinkedIn publishing requires a member OAuth token");
   if (
     token.data.client_id === undefined ||
     token.data.auth_type === undefined ||
@@ -247,7 +319,12 @@ async function publishingProof(
       .map((scope) => scope.trim())
       .filter(Boolean),
   );
-  if (!scopes.has("w_member_social"))
+  const organizationId = credentials.authorUrn.match(ORGANIZATION_URN)?.[1];
+  if (organizationId && !LINKEDIN_PAGE_SCOPES.every((scope) => scopes.has(scope)))
+    throw new PermanentPublishError(
+      "LinkedIn token does not grant Page publishing and verification access",
+    );
+  if (!organizationId && !scopes.has("w_member_social"))
     throw new PermanentPublishError(
       "LinkedIn token does not grant w_member_social publishing permission",
     );
@@ -267,20 +344,21 @@ async function publishingProof(
   );
   if (!identity.success)
     throw new TransientPublishError("LinkedIn did not provide usable member identity data");
-  if (`urn:li:person:${identity.data.sub}` !== credentials.authorUrn)
-    throw new PermanentPublishError(
-      "LinkedIn token does not belong to the connected personal author",
-    );
+  const memberUrn = `urn:li:person:${identity.data.sub}`;
+  if (memberUrn !== (credentials.memberUrn ?? credentials.authorUrn))
+    throw new PermanentPublishError("LinkedIn token does not belong to the connected member");
+  const account = organizationId
+    ? await pageName(organizationId, memberUrn, credentials, application, options)
+    : identity.data.name && !echoesSecret(identity.data.name, credentials, application)
+      ? identity.data.name
+      : credentials.authorUrn;
   if (token.data.expires_at <= Date.now() / 1000)
     throw new PermanentPublishError(
       "LinkedIn access token expired during verification; reconnect the account",
     );
   return {
     expiresAt: token.data.expires_at,
-    account:
-      identity.data.name && !echoesSecret(identity.data.name, credentials, application)
-        ? identity.data.name
-        : credentials.authorUrn,
+    account,
   };
 }
 

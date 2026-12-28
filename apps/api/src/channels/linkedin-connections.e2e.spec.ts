@@ -114,10 +114,16 @@ describe.skipIf(!url)("LinkedIn connection lifecycle (real database, fixture pro
     };
   }
   type Owner = Awaited<ReturnType<typeof owner>>;
-  async function begin(row: Owner, channelId?: string, generation?: number) {
+  async function begin(
+    row: Owner,
+    channelId?: string,
+    generation?: number,
+    organizationId?: string,
+  ) {
     const body = {
       brandId: row.brandId,
       name: "Personal writing",
+      organizationId,
       locale: "ru",
       ...(channelId ? { channelId, expectedGeneration: generation } : {}),
     };
@@ -251,6 +257,98 @@ describe.skipIf(!url)("LinkedIn connection lifecycle (real database, fixture pro
         .from(schema.linkedinAuthorizationRequests)
         .where(eq(schema.linkedinAuthorizationRequests.orgId, row.orgId)),
     ).toEqual([]);
+  });
+  it("binds a Page ID to the one-use request, its confirmed name and subsequent reconnects", async () => {
+    const row = await owner();
+    const id = "29876";
+    const target = "urn:li:organization:29876";
+    const scopes = "openid profile rw_organization_admin w_organization_social";
+    const page = grant();
+    page.credentials.scopes = scopes;
+    const started = await begin(row, undefined, undefined, id);
+    expect(new URL(started.result.body.authorizationUrl).searchParams.get("scope")).toBe(scopes);
+    exchange.mockResolvedValueOnce(page);
+    verify.mockResolvedValueOnce({ ok: true, account: "Studio Page", target });
+    const result = await complete(row, { parameters: `${started.parameters}&organizationId=5678` });
+    const channelId = result.body.channelId;
+    const saved = await stored(row, channelId);
+    expect(saved.target).toBe(target);
+    expect(decryptJson(saved.ciphertext as string, key)).toMatchObject({
+      authorUrn: target,
+      memberUrn: authorUrn,
+      scopes,
+    });
+    expect((await channels(row))[0]).toMatchObject({
+      connectionTarget: target,
+      connection: { account: "Studio Page", scopes, generation: 1 },
+    });
+    await row.agent
+      .post("/api/channels/linkedin/authorize")
+      .send({
+        brandId: row.brandId,
+        locale: "en",
+        name: "Tampered",
+        channelId,
+        expectedGeneration: 1,
+        organizationId: "5678",
+      })
+      .expect(400);
+    const reconnect = await begin(row, channelId, 1);
+    expect(new URL(reconnect.result.body.authorizationUrl).searchParams.get("scope")).toBe(scopes);
+    const [request] = await direct.db
+      .select()
+      .from(schema.linkedinAuthorizationRequests)
+      .where(eq(schema.linkedinAuthorizationRequests.orgId, row.orgId));
+    expect(request).toMatchObject({ organizationId: id, expectedTarget: target });
+    exchange.mockResolvedValueOnce({
+      ...page,
+      credentials: { ...page.credentials, authorUrn: "urn:li:person:second_admin" },
+    });
+    verify.mockResolvedValueOnce({ ok: true, account: "Renamed Page", target });
+    await complete(row, reconnect);
+    expect((await channels(row))[0]).toMatchObject({
+      connectionTarget: target,
+      connection: { account: "Renamed Page", generation: 2 },
+    });
+    const refused = await begin(row, channelId, 2);
+    verify.mockResolvedValueOnce({ ok: true, account: "Personal", target: authorUrn });
+    await complete(row, refused, 400);
+    expect((await stored(row, channelId)).generation).toBe(2);
+  });
+  it("refuses a Page request downgraded to personal before exchanging a code", async () => {
+    const row = await owner();
+    const started = await begin(row, undefined, undefined, "29876");
+    await direct.db
+      .update(schema.linkedinAuthorizationRequests)
+      .set({ organizationId: null })
+      .where(eq(schema.linkedinAuthorizationRequests.orgId, row.orgId));
+    await complete(row, started, 409);
+    expect(exchange).not.toHaveBeenCalled();
+    expect(await channels(row)).toEqual([]);
+  });
+  it("rejects a Page ID changed during provider proof", async () => {
+    const row = await owner();
+    const started = await begin(row, undefined, undefined, "29876");
+    verify.mockImplementationOnce(async () => {
+      await direct.db
+        .update(schema.linkedinAuthorizationRequests)
+        .set({ organizationId: "123" })
+        .where(eq(schema.linkedinAuthorizationRequests.orgId, row.orgId));
+      return { ok: true, account: "Studio Page", target: "urn:li:organization:29876" };
+    });
+    await complete(row, started, 409);
+    expect(await channels(row)).toEqual([]);
+  });
+  it("rejects Page proof with a secret in the display name", async () => {
+    const row = await owner();
+    const started = await begin(row, undefined, undefined, "29876");
+    verify.mockResolvedValueOnce({
+      ok: true,
+      account: "leak fixture-refresh-token",
+      target: "urn:li:organization:29876",
+    });
+    await complete(row, started, 400);
+    expect(await channels(row)).toEqual([]);
   });
   it("passes duplicate code values intact to the library but refuses duplicate state before consumption", async () => {
     const row = await owner();

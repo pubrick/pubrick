@@ -133,8 +133,8 @@ export const PUBLISH_STOP_TIMEOUT_MS =
     // Mastodon: instance configuration, then create status.
     MASTODON_REQUEST_TIMEOUT_MS * 2,
     WORDPRESS_REQUEST_TIMEOUT_MS * 2,
-    // LinkedIn: application token introspection, personal identity, then Posts create.
-    LINKEDIN_REQUEST_TIMEOUT_MS * 3,
+    // LinkedIn: token, member, optional Page authorization and name, then Posts create.
+    LINKEDIN_REQUEST_TIMEOUT_MS * 5,
     // Facebook Page: two token inspectors, identity, up to three accounts reads, create.
     META_REQUEST_TIMEOUT_MS * FACEBOOK_PAGE_MAX_REQUESTS,
     // Staged Meta: readiness, two publishing-access reads, then the final request.

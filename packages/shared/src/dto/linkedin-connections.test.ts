@@ -25,10 +25,16 @@ describe("managed LinkedIn connection contracts", () => {
   });
   it("preserves an explicit new or generation-bound reconnect request", () => {
     expect(linkedinAuthorizationStartSchema.parse(start)).toEqual(start);
+    const page = { ...start, organizationId: "1234567890123456789012345678901" };
+    expect(linkedinAuthorizationStartSchema.parse(page)).toEqual(page);
     const reconnect = { ...start, channelId, expectedGeneration: 2 };
     expect(linkedinAuthorizationStartSchema.parse(reconnect)).toEqual(reconnect);
   });
   it.each([
+    { ...start, channelId, expectedGeneration: 1, organizationId: "12" },
+    ...["0", "012", "1.5", "-1", "12 ", "urn:li:organization:123", "1".repeat(32), 12, null].map(
+      (organizationId) => ({ ...start, organizationId }),
+    ),
     { ...start, channelId },
     { ...start, expectedGeneration: 0 },
     { ...start, channelId, expectedGeneration: -1 },

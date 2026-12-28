@@ -6,21 +6,95 @@ import {
   linkedinDisconnectSchema,
 } from "@pubrick/shared";
 import { useLocale, useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { api, apiVoid, errorMessage } from "@/lib/api";
 import { openLinkedInAuthorization } from "@/lib/linkedin";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { Modal } from "./ui/modal";
 import { StatusBadge } from "./ui/status-badge";
 
+/** A null ID selects a profile. An empty string keeps an unfinished Page explicit. */
+export function LinkedInDestination({
+  pageId,
+  invalid,
+  disabled,
+  onChange,
+}: {
+  pageId: string | null;
+  invalid: boolean;
+  disabled: boolean;
+  onChange: (value: string | null) => void;
+}) {
+  const t = useTranslations("LinkedIn");
+  const hint = useId();
+  const error = useId();
+  const showError = invalid && pageId !== "";
+  return (
+    <fieldset className="min-w-0 space-y-2" disabled={disabled}>
+      <legend className="font-medium">{t("publishAs")}</legend>
+      <div className="flex flex-wrap gap-x-5 text-fg">
+        {(["personal", "page"] as const).map((destination) => (
+          <label key={destination} className="inline-flex min-h-11 items-center gap-2">
+            <input
+              type="radio"
+              name="linkedinDestination"
+              value={destination}
+              checked={destination === (pageId === null ? "personal" : "page")}
+              onChange={() => onChange(destination === "personal" ? null : "")}
+              className="size-4 accent-accent"
+            />
+            {t(destination)}
+          </label>
+        ))}
+      </div>
+      {pageId === null ? (
+        <p>{t("connectHint")}</p>
+      ) : (
+        <>
+          <p>{t("pageHint")}</p>
+          <Input
+            className="min-h-11 min-w-0 max-w-xs"
+            label={t("organizationId")}
+            required
+            inputMode="numeric"
+            autoComplete="off"
+            value={pageId}
+            onChange={(event) => onChange(event.target.value)}
+            aria-invalid={showError}
+            aria-describedby={showError ? `${hint} ${error}` : hint}
+          />
+          <p id={hint}>{t("organizationHint")}</p>
+          {showError && (
+            <p id={error} role="alert" className="text-danger">
+              {t("organizationInvalid")}
+            </p>
+          )}
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 export function LinkedInConnectionSummary({
   connection,
+  target,
 }: {
   connection?: LinkedInConnection | null;
+  target?: string | null;
 }) {
   const t = useTranslations("LinkedIn");
   const locale = useLocale();
-  if (!connection) return <span>{t("states.reconnect")}</span>;
+  const prefix = "urn:li:organization:";
+  const destination = target?.startsWith(prefix)
+    ? t("pageCapability", { id: target.slice(prefix.length) })
+    : t("capability");
+  if (!connection)
+    return (
+      <span>
+        {t("states.reconnect")} · {destination}
+      </span>
+    );
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
       <StatusBadge
@@ -45,7 +119,7 @@ export function LinkedInConnectionSummary({
           })}
         </span>
       )}
-      <span>{t("capability")}</span>
+      <span className="break-all">{destination}</span>
     </span>
   );
 }

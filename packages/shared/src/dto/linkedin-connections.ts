@@ -3,13 +3,24 @@ import { z } from "zod";
 export const LINKEDIN_AUTHORIZATION_TTL_SECONDS = 10 * 60;
 export const LINKEDIN_MAX_AUTHORIZATION_REQUESTS = 50;
 export const LINKEDIN_AUTHORIZATION_LOCALES = ["en", "es", "ru", "pt"] as const;
+export const linkedinOrganizationIdSchema = z.string().regex(/^[1-9][0-9]{0,30}$/);
+export const LINKEDIN_PAGE_SCOPES = [
+  "openid",
+  "profile",
+  "rw_organization_admin",
+  "w_organization_social",
+] as const;
 export const linkedinAuthorizationStartSchema = z
   .strictObject({
     brandId: z.uuid(),
     name: z.string().trim().min(1).max(200),
     locale: z.enum(LINKEDIN_AUTHORIZATION_LOCALES),
+    organizationId: linkedinOrganizationIdSchema.optional(),
     channelId: z.uuid().optional(),
     expectedGeneration: z.number().int().nonnegative().max(2_147_483_646).optional(),
+  })
+  .refine((value) => value.organizationId === undefined || value.channelId === undefined, {
+    message: "Reconnect uses the saved LinkedIn destination",
   })
   .refine((value) => (value.channelId === undefined) === (value.expectedGeneration === undefined), {
     message: "Reconnect requires the channel and its saved credential generation",

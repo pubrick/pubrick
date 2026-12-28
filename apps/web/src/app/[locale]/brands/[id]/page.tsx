@@ -12,6 +12,7 @@ import {
   isPublishablePlatform,
   type LinkedInConnection,
   linkedinAuthorizationStartSchema,
+  linkedinOrganizationIdSchema,
   type MetaConnectionProvider,
   metaAuthorizationStartSchema,
   NON_SECRET_FIELDS,
@@ -28,6 +29,7 @@ import { FeedSettings } from "@/components/feed-controls";
 import {
   LinkedInConnectionActions,
   LinkedInConnectionSummary,
+  LinkedInDestination,
 } from "@/components/linkedin-connection";
 import {
   InstagramInsightsChoice,
@@ -191,7 +193,13 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [platform, setPlatform] = useState<PlatformId>(DEFAULT_PLATFORM);
+  const [linkedinPage, setLinkedinPage] = useState<{ brandId: string; id: string } | null>(null);
+  const pageId = linkedinPage?.brandId === id ? linkedinPage.id : null;
+  const validPageId =
+    pageId === null || linkedinOrganizationIdSchema.safeParse(pageId.trim()).success;
   const [linkedinAvailable, setLinkedinAvailable] = useState<boolean | null>(null);
+  const linkedinBlocked =
+    platform === "linkedin" && (!canManageAccess || linkedinAvailable !== true || !validPageId);
   const [linkedinConfigurationError, setLinkedinConfigurationError] = useState<string | null>(null);
   const [linkedinConfigurationRetry, setLinkedinConfigurationRetry] = useState(0);
   const [insightsBrandId, setInsightsBrandId] = useState<string | null>(null);
@@ -394,7 +402,12 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
 
   async function addChannel(e: React.FormEvent) {
     e.preventDefault();
-    if (addBusyRef.current || (metaSelected && (!canManageAccess || !metaAvailable))) return;
+    if (
+      addBusyRef.current ||
+      linkedinBlocked ||
+      (metaSelected && (!canManageAccess || !metaAvailable))
+    )
+      return;
     addBusyRef.current = true;
     setError(null);
     setBusy(true);
@@ -416,7 +429,12 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
         return;
       }
       if (platform === "linkedin") {
-        const body = linkedinAuthorizationStartSchema.parse({ brandId: id, name, locale });
+        const body = linkedinAuthorizationStartSchema.parse({
+          brandId: id,
+          name,
+          locale,
+          ...(pageId !== null && { organizationId: pageId.trim() }),
+        });
         openLinkedInAuthorization(
           await api("/api/channels/linkedin/authorize", {
             method: "POST",
@@ -677,9 +695,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
             type="submit"
             form={FORM_ID}
             disabled={
-              busy ||
-              (platform === "linkedin" && (!canManageAccess || linkedinAvailable !== true)) ||
-              (metaSelected && (!canManageAccess || !metaAvailable))
+              busy || linkedinBlocked || (metaSelected && (!canManageAccess || !metaAvailable))
             }
           >
             {metaSelected ? tm("connect") : platform === "linkedin" ? tl("connect") : t("add")}
@@ -966,7 +982,10 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                   ) : (
                     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
                       {c.platform === "linkedin" && (
-                        <LinkedInConnectionSummary connection={c.connection} />
+                        <LinkedInConnectionSummary
+                          connection={c.connection}
+                          target={c.connectionTarget}
+                        />
                       )}
                       {isMetaConnectionProvider(c.platform) && (
                         <MetaConnectionSummary provider={c.platform} connection={c.connection} />
@@ -980,7 +999,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                           {t(`health.${health}`)}
                         </StatusBadge>
                       )}
-                      {c.connectionTarget && (
+                      {c.connectionTarget && c.platform !== "linkedin" && (
                         <span className="break-all">
                           {t("connectedTarget", { target: c.connectionTarget })}
                         </span>
@@ -1083,6 +1102,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                 value={platform}
                 onChange={(e) => {
                   setPlatform(e.target.value as PlatformId);
+                  setLinkedinPage(null);
                   setInsightsBrandId(null);
                   // Drop the previous platform's values: leftover keys would be
                   // submitted and encrypted alongside (or instead of) the ones
@@ -1156,7 +1176,15 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
             )}
             {platform === "linkedin" && (
               <div className="text-sm text-fg-secondary">
-                <p>{tl("connectHint")}</p>
+                <LinkedInDestination
+                  pageId={pageId}
+                  invalid={!validPageId}
+                  disabled={busy}
+                  onChange={(value) => {
+                    setLinkedinPage(value === null ? null : { brandId: id, id: value });
+                    setError(null);
+                  }}
+                />
                 {linkedinConfigurationError ? (
                   <>
                     <p role="alert" className="mt-2 text-danger">

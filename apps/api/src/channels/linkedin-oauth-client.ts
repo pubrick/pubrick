@@ -1,3 +1,4 @@
+import { LINKEDIN_PAGE_SCOPES } from "@pubrick/shared";
 import { guardedFetch, readBodyAsText } from "guarded-fetch";
 import * as oauth from "oauth4webapi";
 import { z } from "zod";
@@ -163,7 +164,7 @@ export class LinkedInOAuthClient {
     this.client = { client_id: this.configuration.clientId };
   }
 
-  begin(redirectUri: string): LinkedInOAuthAuthorization {
+  begin(redirectUri: string, organizationId: string | null = null): LinkedInOAuthAuthorization {
     const state = oauth.generateRandomState();
     const nonce = oauth.generateRandomNonce();
     const url = new URL(AUTHORIZATION_ENDPOINT);
@@ -171,7 +172,7 @@ export class LinkedInOAuthClient {
       response_type: "code",
       client_id: this.configuration.clientId,
       redirect_uri: callbackUri(redirectUri),
-      scope: REQUESTED_SCOPES,
+      scope: organizationId === null ? REQUESTED_SCOPES : LINKEDIN_PAGE_SCOPES.join(" "),
       state,
       nonce,
     }).toString();

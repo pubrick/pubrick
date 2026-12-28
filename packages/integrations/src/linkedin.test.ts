@@ -536,7 +536,7 @@ describe("LinkedIn transport outcome and preflight fences", () => {
     },
   );
 
-  it("explicitly refuses organizations, malformed credentials, unsupported media and invalid text before HTTP", async () => {
+  it("refuses Pages without a bound member, malformed credentials, unsupported media and invalid text before HTTP", async () => {
     for (const change of [
       { authorUrn: "urn:li:organization:123" },
       { authorUrn: "member_42" },
@@ -672,6 +672,139 @@ describe("LinkedIn transport outcome and preflight fences", () => {
     const error = await publish().catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PermanentPublishError);
     assertNoSecrets(error);
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("LinkedIn Page publishing", () => {
+  const page = {
+    ...credentials,
+    authorUrn: "urn:li:organization:42",
+    memberUrn: credentials.authorUrn,
+    scopes: "openid profile rw_organization_admin w_organization_social",
+  };
+  const pageToken = {
+    ...activeToken(),
+    scope: "openid,profile,rw_organization_admin,w_organization_social",
+  };
+  const approved = {
+    organization: page.authorUrn,
+    impersonator: credentials.authorUrn,
+    action: { OrganizationContentAuthorizationActionType: { actionType: "ORGANIC_SHARE_CREATE" } },
+    status: { "com.linkedin.organization.Approved": {} },
+  };
+  const lookup = { results: { "42": { id: 42, localizedName: "Studio Page" } } };
+  function proof(authorization: unknown = approved, profile: unknown = lookup) {
+    queueProof(pageToken);
+    mockGuardedFetch
+      .mockResolvedValueOnce(answer(authorization))
+      .mockResolvedValueOnce(answer(profile));
+  }
+  it("verifies the actual member, precise organic-post authorization and provider Page name", async () => {
+    proof();
+    await expect(linkedinPublisher.verify(page, options)).resolves.toEqual({
+      ok: true,
+      account: "Studio Page",
+      target: page.authorUrn,
+    });
+    const read = expect.objectContaining({
+      method: "GET",
+      followRedirects: false,
+      allowedHosts: ["api.linkedin.com"],
+      headers: expect.objectContaining({
+        Authorization: `Bearer ${credentials.accessToken}`,
+        "LinkedIn-Version": "202609",
+        "X-Restli-Protocol-Version": "2.0.0",
+      }),
+    });
+    expect(mockGuardedFetch).toHaveBeenNthCalledWith(
+      3,
+      "https://api.linkedin.com/rest/organizationAuthorizations/(impersonator:urn%3Ali%3Aperson%3Amember_42,organization:urn%3Ali%3Aorganization%3A42,action:(organizationContentAuthorizationAction:(actionType:ORGANIC_SHARE_CREATE)))",
+      read,
+    );
+    expect(mockGuardedFetch).toHaveBeenNthCalledWith(
+      4,
+      "https://api.linkedin.com/rest/organizationsLookup?ids=List(42)",
+      read,
+    );
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(4);
+  });
+  it("rechecks Page permissions and the delivery claim before creating only as the Page", async () => {
+    proof({
+      ...approved,
+      action: { organizationContentAuthorizationAction: { actionType: "ORGANIC_SHARE_CREATE" } },
+    });
+    mockGuardedFetch.mockResolvedValueOnce(created());
+    const beforeLinkedInCreate = vi.fn(async () => {
+      expect(mockGuardedFetch).toHaveBeenCalledTimes(4);
+    });
+    await expect(
+      linkedinPublisher.publish(
+        page,
+        { text: "Announcement" },
+        { ...options, beforeLinkedInCreate },
+      ),
+    ).resolves.toEqual(receipt);
+    expect(beforeLinkedInCreate).toHaveBeenCalledOnce();
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(5);
+    const [url, init] = mockGuardedFetch.mock.calls[4] ?? [];
+    expect(url).toBe("https://api.linkedin.com/rest/posts");
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      author: page.authorUrn,
+      commentary: "Announcement",
+    });
+  });
+  it.each([
+    "openid,profile,w_member_social",
+    "openid,profile,w_organization_social",
+    "openid,profile,rw_organization_admin",
+  ])("never falls back to a personal post for insufficient grant %s", async (scope) => {
+    queueProof({ ...pageToken, scope });
+    await expect(linkedinPublisher.publish(page, { text: "Text" }, options)).rejects.toBeInstanceOf(
+      PermanentPublishError,
+    );
+    expect(mockGuardedFetch).toHaveBeenCalledOnce();
+  });
+  it("requires the member bound to the Page credential", async () => {
+    queueProof(pageToken, { sub: "another_admin" });
+    await expect(linkedinPublisher.publish(page, { text: "Text" }, options)).rejects.toBeInstanceOf(
+      PermanentPublishError,
+    );
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    { organization: "urn:li:organization:71" },
+    { impersonator: "urn:li:person:other" },
+    { action: { OrganizationContentAuthorizationActionType: { actionType: "DARK_SHARE_CREATE" } } },
+    { status: { "com.linkedin.organization.Denied": {} } },
+    {
+      status: { "com.linkedin.organization.Denied": {}, "com.linkedin.organization.Approved": {} },
+    },
+  ])("blocks revoked or unrelated Page permission %j", async (change) => {
+    proof({ ...approved, ...change });
+    await expect(linkedinPublisher.publish(page, { text: "Text" }, options)).rejects.toBeInstanceOf(
+      PermanentPublishError,
+    );
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(3);
+  });
+  it.each([
+    { id: 43, localizedName: "Other" },
+    { id: 42, localizedName: " " },
+    { id: 42, localizedName: credentials.accessToken },
+    { id: 42, localizedName: application.clientSecret },
+  ])("refuses a missing or untrusted Page identity %j", async (profile) => {
+    proof(approved, { results: { "42": profile } });
+    const result = await linkedinPublisher.verify(page, options);
+    expect(result.ok).toBe(false);
+    assertNoSecrets(result);
+    expect(mockGuardedFetch).toHaveBeenCalledTimes(4);
+  });
+  it("keeps throttled Page preflight safe to retry without attempting a create", async () => {
+    queueProof(pageToken);
+    mockGuardedFetch.mockResolvedValueOnce(answer({}, 429));
+    await expect(linkedinPublisher.publish(page, { text: "Text" }, options)).rejects.toBeInstanceOf(
+      TransientPublishError,
+    );
     expect(mockGuardedFetch).toHaveBeenCalledTimes(3);
   });
 });
