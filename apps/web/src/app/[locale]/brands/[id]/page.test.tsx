@@ -1551,3 +1551,71 @@ it("keeps legacy member channel controls but hides manager-only brand writes", a
     expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
   }
 });
+
+describe("Instagram reply and moderation access", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  const channel = {
+    id: "c1",
+    platform: "instagram_native",
+    name: "Studio",
+    connection: {
+      generation: 6,
+      state: "connected",
+      account: "studio",
+      scopes: "instagram_business_manage_comments",
+    },
+  };
+  it("only changes the permission for the saved connection and reflects the saved value", async () => {
+    const writes: unknown[] = [];
+    installHandlers([channel], (url, init) => {
+      if (url === "/api/channels/c1" && init?.method === "PATCH") {
+        const input = JSON.parse(String(init.body));
+        writes.push(input);
+        return jsonResponse(200, { ...channel, ...input });
+      }
+    });
+    await renderAsync(<BrandPage params={Promise.resolve({ id: "b1" })} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Allow replies and moderation" }));
+    await user.click(await screen.findByRole("button", { name: "Disable replies and moderation" }));
+    expect(writes).toEqual([
+      { instagramActionsEnabled: true, expectedGeneration: 6 },
+      { instagramActionsEnabled: false, expectedGeneration: 6 },
+    ]);
+    for (const body of writes) expect(channelUpdateSchema.parse(body)).toEqual(body);
+  });
+  it.each(["editor", "no_grant", "disconnected"])(
+    "withholds the switch from %s",
+    async (reason) => {
+      if (reason === "editor")
+        vi.mocked(authClient.useActiveOrganization).mockReturnValue({
+          data: { id: "test-org", members: [{ userId: "test-user", role: "editor" }] },
+          isPending: false,
+        } as never);
+      installHandlers([
+        {
+          ...channel,
+          connection: {
+            ...channel.connection,
+            ...(reason === "no_grant" && { scopes: "" }),
+            ...(reason === "disconnected" && { state: "disconnected" }),
+          },
+        },
+      ]);
+      await renderAsync(<BrandPage params={Promise.resolve({ id: "b1" })} />);
+      expect(await screen.findByText("studio")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Allow replies and moderation" })).toBeNull();
+    },
+  );
+  it("keeps the switch off and translates a stale generation refusal", async () => {
+    installHandlers([channel], (_url, init) =>
+      init?.method === "PATCH"
+        ? jsonResponse(409, refusalBody(409, "inbox_snapshot_changed", "Changed"))
+        : undefined,
+    );
+    await renderAsync(<BrandPage params={Promise.resolve({ id: "b1" })} />, { locale: "ru" });
+    await userEvent.click(screen.getByRole("button", { name: ru.MetaConnections.allowActions }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ru.Errors.inbox_snapshot_changed);
+    expect(screen.getByRole("button", { name: ru.MetaConnections.allowActions })).toBeEnabled();
+  });
+});

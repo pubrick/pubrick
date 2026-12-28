@@ -1,7 +1,10 @@
 import {
   type InboxDetailDto,
+  type InstagramActionDto,
   inboxReplyResolutionSchema,
   inboxReplySchema,
+  instagramActionResolutionSchema,
+  instagramActionSchema,
   refusalBody,
 } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
@@ -424,4 +427,196 @@ describe("supported conversation inbox UX", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(ru.Errors.inbox_snapshot_changed);
     expect(screen.getByLabelText(ru.Inbox.replyBody)).toHaveValue("Human draft");
   });
+});
+
+describe("Instagram comment actions", () => {
+  function instagram() {
+    const current = detail();
+    current.conversation.platform = "instagram_native";
+    current.conversation.postUrl = null;
+    current.accountConnected = false;
+    current.canReply = false;
+    const comment = fixtureRow(current.messages.rows[0]);
+    comment.providerMessageId = "17891828284828292";
+    comment.username = "ceramics";
+    comment.hidden = false;
+    const access = {
+      enabled: true,
+      editor: true,
+      canAct: true,
+      generation: 7,
+      senderLabel: "studio",
+    };
+    current.instagram = access;
+    const latest: InstagramActionDto = {
+      id: receipt,
+      messageId: message,
+      action: "reply",
+      body: "Good idea!",
+      status: "sent",
+      senderLabel: "studio",
+      createdAt: at,
+      canResolve: false,
+      externalId: "12345",
+    };
+    const writes: { url: string; body: Record<string, unknown> }[] = [];
+    function open(result = () => response(latest), locale: "en" | "ru" = "en") {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url, init?: RequestInit) => {
+          if (init?.method !== "POST") return response(current);
+          writes.push({ url: String(url), body: JSON.parse(String(init.body)) });
+          return result();
+        }),
+      );
+      render(<InboxConversation brandId={brand} conversationId={conversation} />, { locale });
+      return userEvent.setup();
+    }
+    return { current, comment, access, latest, writes, open };
+  }
+  const endpoint = `/api/brands/${brand}/inbox/${conversation}/instagram-actions`;
+  const expected = {
+    operationKey: expect.any(String),
+    messageId: message,
+    expectedMessageRevision: 0,
+    expectedMessageFingerprint: "a".repeat(64),
+    expectedGeneration: 7,
+  };
+  it("reviews the exact account, target and trimmed public reply and shows its receipt once", async () => {
+    const { open, writes } = instagram();
+    const user = open();
+    await screen.findByText("@ceramics");
+    expect(screen.queryByText(en.Inbox.instagramReadOnly)).toBeNull();
+    expect(screen.queryByText(en.Inbox.senderHint)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    const input = screen.getByLabelText(en.Inbox.replyBody);
+    expect(input).toHaveAttribute("maxlength", "1000");
+    const review = screen.getByRole("button", { name: en.Inbox.reviewSend });
+    expect(review).toBeDisabled();
+    await user.type(input, "  Good idea!  ");
+    await user.click(review);
+    const dialog = within(screen.getByRole("dialog", { name: en.Inbox.confirmSend }));
+    expect(dialog.getByText(/@studio/)).toBeVisible();
+    expect(dialog.getByText(/@ceramics/)).toBeVisible();
+    expect(dialog.getByText("A real short comment")).toBeVisible();
+    expect(dialog.getByText("Good idea!")).toBeVisible();
+    expect(writes).toEqual([]);
+    await user.dblClick(dialog.getByRole("button", { name: en.Inbox.send }));
+    expect(await screen.findByText(en.Inbox.instagramStatus.sent)).toBeVisible();
+    expect(screen.getByText("Good idea!")).toBeVisible();
+    expect(screen.queryByDisplayValue("  Good idea!  ")).toBeNull();
+    expect(writes).toEqual([
+      { url: endpoint, body: { ...expected, action: "reply", body: "Good idea!" } },
+    ]);
+    const sent = fixtureRow(writes[0]).body;
+    expect(instagramActionSchema.parse(sent)).toEqual(sent);
+  });
+
+  it.each(["hide", "show"] as const)("confirms %s with no reply text", async (action) => {
+    const { comment, latest, open, writes } = instagram();
+    comment.hidden = action === "show";
+    latest.action = action;
+    latest.body = null;
+    const user = open();
+    const name = action === "hide" ? "Hide" : "Show";
+    await screen.findByText("@ceramics");
+    if (comment.hidden) expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    await user.click(screen.getByRole("button", { name }));
+    const dialog = within(screen.getByRole("dialog", { name: `${name} this comment?` }));
+    expect(dialog.getByText(/@studio/)).toBeVisible();
+    expect(dialog.getByText("A real short comment")).toBeVisible();
+    expect(writes).toEqual([]);
+    await user.click(dialog.getByRole("button", { name }));
+    expect(await screen.findByText(en.Inbox.instagramStatus.sent)).toBeVisible();
+    expect(writes).toEqual([{ url: endpoint, body: { ...expected, action } }]);
+    const sent = fixtureRow(writes[0]).body;
+    expect(instagramActionSchema.parse(sent)).toEqual(sent);
+  });
+
+  it("requires a fresh collection when visibility is missing and blocks shortened targets", async () => {
+    const { comment, current, open } = instagram();
+    current.messages.rows.push({ ...comment, id: preview, bodyTruncated: true });
+    comment.hidden = null;
+    open();
+    expect(await screen.findByText(en.Inbox.instagramCollectVisibility)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hide" })).toBeNull();
+  });
+
+  it("keeps a disconnected receipt available and requires inspection before recording an outcome", async () => {
+    const { access, latest, comment, open, writes } = instagram();
+    access.canAct = access.enabled = false;
+    comment.instagramAction = { ...latest, status: "unknown", canResolve: true, externalId: null };
+    const user = open(() =>
+      response({ ...latest, status: "confirmed_not_sent", externalId: null }),
+    );
+    expect(await screen.findByText(en.Inbox.instagramReadOnly)).toBeVisible();
+    expect(screen.getByText(en.Inbox.instagramStatus.unknown)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Review outcome" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/@studio/)).toBeVisible();
+    expect(dialog.getByText("Good idea!")).toBeVisible();
+    const no = dialog.getByRole("button", { name: "Not applied" });
+    expect(no).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Applied" })).toBeDisabled();
+    await user.click(
+      dialog.getByRole("checkbox", { name: "I checked this comment in Instagram." }),
+    );
+    await user.click(no);
+    expect(await screen.findByText(en.Inbox.instagramStatus.confirmed_not_sent)).toBeVisible();
+    expect(writes).toEqual([
+      {
+        url: `${endpoint}/${receipt}/resolve`,
+        body: { outcome: "not_sent", inspectedProvider: true },
+      },
+    ]);
+    const sent = fixtureRow(writes[0]).body;
+    expect(instagramActionResolutionSchema.parse(sent)).toEqual(sent);
+  });
+
+  it("blocks new writes on an uncertain target and hides recovery from non-editors", async () => {
+    const { access, latest, comment, open } = instagram();
+    comment.instagramAction = { ...latest, status: "unknown", canResolve: true, externalId: null };
+    const user = open();
+    expect(await screen.findByText(en.Inbox.instagramStatus.unknown)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hide" })).toBeNull();
+    access.canAct = access.editor = false;
+    await user.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    await screen.findByText(en.Inbox.instagramReadOnly);
+    expect(screen.queryByRole("button", { name: "Review outcome" })).toBeNull();
+  });
+
+  it("keeps drafts through a changed generation and asks before leaving", async () => {
+    const { access, open } = instagram();
+    const user = open();
+    await screen.findByText("@ceramics");
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.type(screen.getByLabelText(en.Inbox.replyBody), "Keep this");
+    access.generation++;
+    await user.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    expect(await screen.findByText(en.Inbox.reviewSelection)).toBeVisible();
+    expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
+    await user.click(screen.getByRole("link", { name: en.Inbox.backInbox }));
+    await user.click(screen.getByRole("button", { name: en.Inbox.keepWriting }));
+    expect(screen.getByLabelText(en.Inbox.replyBody)).toHaveValue("Keep this");
+  });
+
+  it.each(["inbox_instagram_pending", "inbox_instagram_disabled"] as const)(
+    "localizes %s, keeps the draft and prevents an immediate repeat",
+    async (code) => {
+      const { open, writes } = instagram();
+      const user = open(() => response(refusalBody(409, code, "Refused"), 409), "ru");
+      await screen.findByText("@ceramics");
+      await user.click(screen.getByRole("button", { name: ru.Inbox.instagramAction.reply }));
+      await user.type(screen.getByLabelText(ru.Inbox.replyBody), "Keep this");
+      await user.click(screen.getByRole("button", { name: ru.Inbox.reviewSend }));
+      await user.click(screen.getByRole("button", { name: ru.Inbox.send }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(ru.Errors[code]);
+      expect(screen.getByLabelText(ru.Inbox.replyBody)).toHaveValue("Keep this");
+      expect(screen.getByRole("button", { name: ru.Inbox.reviewSend })).toBeDisabled();
+      expect(writes).toHaveLength(1);
+    },
+  );
 });
