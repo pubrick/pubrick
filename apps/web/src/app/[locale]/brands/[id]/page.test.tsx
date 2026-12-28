@@ -1584,6 +1584,37 @@ describe("Instagram reply and moderation access", () => {
     ]);
     for (const body of writes) expect(channelUpdateSchema.parse(body)).toEqual(body);
   });
+  it("ignores an older channel poll that finishes after the permission changes", async () => {
+    const intervals = vi.spyOn(window, "setInterval");
+    try {
+      installHandlers([channel], (url, init) => {
+        if (url === "/api/channels/c1" && init?.method === "PATCH")
+          return jsonResponse(200, { ...channel, instagramActionsEnabled: true });
+      });
+      await renderAsync(<BrandPage params={Promise.resolve({ id: "b1" })} />);
+      const poll = intervals.mock.calls.find(([, delay]) => delay === 300_000)?.[0];
+      if (typeof poll !== "function") throw new Error("Missing channel polling timer");
+      let settle!: (value: Response) => void;
+      vi.mocked(fetch).mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            settle = resolve;
+          }),
+      );
+      act(() => {
+        poll();
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Allow replies and moderation" }));
+      await screen.findByRole("button", { name: "Disable replies and moderation" });
+      await act(async () => {
+        settle(jsonResponse(200, [channel]));
+      });
+      expect(screen.getByRole("button", { name: "Disable replies and moderation" })).toBeEnabled();
+    } finally {
+      intervals.mockRestore();
+    }
+  });
+
   it("reads back the saved permission when the response is lost", async () => {
     const saved = { ...channel, instagramActionsEnabled: false };
     installHandlers([], (url, init) => {
