@@ -395,3 +395,99 @@ test("a mobile editor resolves saved Instagram comments in the unified Inbox", a
   await page.getByRole("button", { name: "Reopen" }).click();
   await expect(page.getByRole("button", { name: "Resolve collected discussion" })).toBeEnabled();
 });
+
+test("mobile Instagram Inbox reviews one public reply, hides a comment and restores it", async ({
+  page,
+}, testInfo) => {
+  const { brandId } = await createStudio(page, true);
+  await page.goto(`/en/brands/${brandId}/analytics`);
+  await page.getByRole("link", { name: "Open comments" }).click();
+  await expect(page.getByText("@ceramics")).toBeVisible();
+  const endpoint = new URL(page.url()).pathname.replace(/^\/en\//, "/api/");
+  const saved = await page.request.get(endpoint);
+  expect(saved.ok()).toBe(true);
+  const detail = await saved.json();
+  const comment = detail.messages.rows[0];
+  // Only the UI journey simulates action responses. The channel has no credentials.
+  // The API suite exercises the same flow with PostgreSQL and a fake Graph transport.
+  Object.assign(detail, {
+    canCollect: true,
+    accountConnected: true,
+    applicationConfigured: true,
+    instagram: {
+      senderLabel: "claystudio",
+      generation: 1,
+      enabled: true,
+      editor: true,
+      canAct: true,
+    },
+  });
+  comment.hidden = false;
+  const dispatched: string[] = [];
+  await page.route(`**${endpoint}`, (route) => route.fulfill({ json: detail }));
+  await page.route(`**${endpoint}/instagram-actions`, (route) => {
+    const input = route.request().postDataJSON();
+    if (
+      input.messageId !== comment.id ||
+      input.expectedGeneration !== 1 ||
+      input.expectedMessageRevision !== comment.revision ||
+      input.expectedMessageFingerprint !== comment.reviewFingerprint
+    )
+      return route.fulfill({ status: 409, json: {} });
+    dispatched.push(input.action);
+    comment.revision++;
+    comment.reviewFingerprint = String(comment.revision).repeat(64);
+    comment.hidden = input.action === "hide";
+    comment.instagramAction = {
+      id: randomUUID(),
+      messageId: comment.id,
+      action: input.action,
+      body: input.body ?? null,
+      status: "sent",
+      senderLabel: "claystudio",
+      createdAt: new Date().toISOString(),
+      canResolve: false,
+      externalId: input.action === "reply" ? "17890000000000002" : null,
+    };
+    return route.fulfill({ json: comment.instagramAction });
+  });
+  await page.reload();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Reply").click();
+  const answer = "We fired the porcelain at 1,200 °C and let it cool overnight.";
+  const body = page.getByRole("textbox", { name: /Your reply/ });
+  await body.fill(answer);
+  const dialog = page.getByRole("dialog");
+  await button("Review sender and reply").click();
+  await expect(dialog).toContainText("@claystudio");
+  await expect(dialog).toContainText(comment.body);
+  await expect(dialog).toContainText(answer);
+  await page.keyboard.press("Escape");
+  await expect(body).toHaveValue(answer);
+  expect(dispatched).toEqual([]);
+  await button("Review sender and reply").click();
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const screenshot = testInfo.outputPath("instagram-reply.png");
+  await page.screenshot({ path: screenshot });
+  await testInfo.attach("Review an Instagram reply on mobile", {
+    path: screenshot,
+    contentType: "image/png",
+  });
+  await button("Send reply").click();
+  await expect(page.getByText("Instagram confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByText(answer, { exact: true })).toBeVisible();
+  for (const choice of ["Hide", "Show"]) {
+    await button(choice).click();
+    await expect(dialog).toContainText(comment.body);
+    await expect(dialog).toContainText("@claystudio");
+    await dialog.getByRole("button", { name: choice, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(button(choice === "Hide" ? "Show" : "Hide")).toBeEnabled();
+    if (choice === "Hide") await expect(button("Reply")).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(button("Reply")).toBeEnabled();
+  expect(dispatched).toEqual(["reply", "hide", "show"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
