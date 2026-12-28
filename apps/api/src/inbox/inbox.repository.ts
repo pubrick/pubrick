@@ -33,7 +33,7 @@ import {
   databaseNow,
   messageFingerprint,
 } from "./inbox-authority";
-import { instagramReceipts } from "./instagram-actions";
+import { instagramReceiptDto } from "./instagram-actions";
 import {
   commentsGrant,
   eligibleInstagramReceipt,
@@ -491,19 +491,43 @@ export class InboxRepository {
     const window = position?.window ?? String(row.collectionRevision);
     if (BigInt(window) > BigInt(row.collectionRevision))
       throw badRequest("invalid_request", "Invalid Instagram window");
+    const actions = schema.inboxInstagramActions;
+    // Keep visibility, revision and receipt on the same PostgreSQL statement snapshot.
+    // The pending index allows one unsettled action per comment. For a full page
+    // use the history index to choose its latest action before applying the limit.
+    const action = and(
+      eq(actions.orgId, orgId),
+      eq(actions.brandId, brandId),
+      eq(actions.conversationId, row.id),
+      eq(actions.messageId, messages.id),
+      view === "pending"
+        ? sql`${actions.status} in ('sending','unknown')`
+        : sql`${actions.id} = (select h.id from inbox_instagram_actions h where h.org_id=${orgId} and h.brand_id=${brandId}
+          and h.conversation_id=${row.id} and h.message_id=${messages.id}
+          order by h.message_revision desc limit 1)`,
+    );
     const rows = await tx
-      .select(MESSAGE_COLUMNS)
+      .select({
+        message: MESSAGE_COLUMNS,
+        receipt: {
+          id: actions.id,
+          messageId: actions.messageId,
+          action: actions.action,
+          body: actions.body,
+          status: actions.status,
+          senderLabel: actions.senderLabel,
+          createdAt: actions.createdAt,
+          externalId: actions.externalId,
+        },
+      })
       .from(messages)
+      .leftJoin(actions, action)
       .where(
         and(
           eq(messages.orgId, orgId),
           eq(messages.brandId, brandId),
           eq(messages.conversationId, row.id),
-          view === "pending"
-            ? sql`${messages.id} in (select a.message_id from inbox_instagram_actions a
-            where a.org_id=${orgId} and a.brand_id=${brandId} and a.conversation_id=${row.id}
-            and a.status in ('sending','unknown'))`
-            : undefined,
+          view === "pending" ? sql`${actions.id} is not null` : undefined,
           sql`${messages.instagramCommentId} is not null and ${messages.firstCollectionRevision}<=${window}::bigint`,
           position
             ? sql`(${messages.publishedAt},${messages.id}) < (${position.at}::timestamptz,${position.id}::uuid)`
@@ -513,15 +537,14 @@ export class InboxRepository {
       .orderBy(desc(messages.publishedAt), desc(messages.id))
       .limit(INBOX_PAGE_SIZE + 1);
     const visible = rows.slice(0, INBOX_PAGE_SIZE);
-    const last = visible.at(-1);
+    const last = visible.at(-1)?.message;
+    const now = await databaseNow(tx);
     return {
-      rows: await instagramReceipts(
-        tx,
-        orgId,
-        brandId,
-        row.id,
-        visible.map((m) => ({ ...messageDto(m), hidden: m.instagramHidden })),
-      ),
+      rows: visible.map(({ message, receipt }) => ({
+        ...messageDto(message),
+        hidden: message.instagramHidden,
+        instagramAction: receipt ? instagramReceiptDto(receipt, now) : null,
+      })),
       nextCursor:
         rows.length > INBOX_PAGE_SIZE && last
           ? encode({ scope: expected, window, at: last.publishedAt.toISOString(), id: last.id })
