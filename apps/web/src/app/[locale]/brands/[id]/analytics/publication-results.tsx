@@ -40,6 +40,7 @@ export function PublicationResults({
 }) {
   const t = useTranslations("Results");
   const ta = useTranslations("Analytics");
+  const inbox = useTranslations("Inbox");
   const te = useTranslations("Errors");
   const locale = useLocale();
   const router = useRouter();
@@ -173,6 +174,24 @@ export function PublicationResults({
       if (version === generation.current) setFailure({ key, message: describe(cause) });
     } finally {
       if (version === generation.current) setPaging(false);
+    }
+  }
+  async function collectComments(publicationId: string) {
+    const version = generation.current;
+    setBusyId(publicationId);
+    setFailure(null);
+    try {
+      const conversation = await api<{ id: string }>(`/api/brands/${brandId}/inbox/collect`, {
+        method: "POST",
+        body: JSON.stringify({ publicationId }),
+      });
+      if (generation.current === version)
+        router.push(`/${locale}/brands/${brandId}/inbox/${conversation.id}`);
+    } catch (cause) {
+      if (generation.current === version)
+        setFailure({ key, message: errorMessage(cause, inbox("collectError"), te) });
+    } finally {
+      if (generation.current === version) setBusyId(null);
     }
   }
   async function refresh(id: string) {
@@ -460,6 +479,32 @@ export function PublicationResults({
                           {ta("openPost")}
                         </Link>
                       )}
+                      {post.instagramComments &&
+                        !post.archived &&
+                        (post.instagramComments.conversationId ? (
+                          <Link
+                            className="inline-flex min-h-11 items-center text-accent underline"
+                            href={`/${locale}/brands/${brandId}/inbox/${post.instagramComments.conversationId}`}
+                          >
+                            {inbox("openComments")}
+                          </Link>
+                        ) : post.instagramComments.canCollect ? (
+                          <Button
+                            variant="secondary"
+                            className="min-h-11"
+                            disabled={busyId !== null}
+                            onClick={() => void collectComments(post.id)}
+                          >
+                            {inbox("collectComments")}
+                          </Button>
+                        ) : (
+                          <Link
+                            className="inline-flex min-h-11 items-center text-accent underline"
+                            href={`/${locale}/brands/${brandId}#channels`}
+                          >
+                            {inbox("instagramSettings")}
+                          </Link>
+                        ))}
                       {!post.archived && post.sourceId && (
                         <Link
                           className="inline-flex min-h-11 items-center text-accent underline"

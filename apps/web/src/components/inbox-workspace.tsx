@@ -12,6 +12,7 @@ import {
   type InboxSenderPreviewDto,
 } from "@pubrick/shared";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ export function InboxList({ brandId }: { brandId: string }) {
   const t = useTranslations("Inbox");
   const te = useTranslations("Errors");
   const locale = useLocale();
+  const router = useRouter();
   const base = `/api/brands/${brandId}/inbox`;
   const [filter, setFilter] = useState<(typeof INBOX_FILTERS)[number]>("open");
   const [page, setPage] = useState<InboxConversationPageDto | null>(null);
@@ -72,32 +74,36 @@ export function InboxList({ brandId }: { brandId: string }) {
     };
   }, [load]);
   async function discover(cursor?: string) {
+    const current = ++epoch.current;
     setBusy(true);
     setError(null);
     try {
       const result = await api<InboxPublicationsPageDto>(
         `${base}/publications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
       );
+      if (current !== epoch.current) return;
       setPublications((old) => ({
         ...result,
         rows: cursor ? unique([...(old?.rows ?? []), ...result.rows]) : result.rows,
       }));
     } catch (cause) {
-      setError(errorMessage(cause, t("loadError"), te));
+      if (current === epoch.current) setError(errorMessage(cause, t("loadError"), te));
     } finally {
-      setBusy(false);
+      if (current === epoch.current) setBusy(false);
     }
   }
   async function collect(publicationId: string) {
+    const current = ++epoch.current;
     setBusy(true);
     setError(null);
     try {
-      await api(`${base}/collect`, write({ publicationId }));
-      await load();
+      const conversation = await api<{ id: string }>(`${base}/collect`, write({ publicationId }));
+      if (current === epoch.current)
+        router.push(`/${locale}/brands/${brandId}/inbox/${conversation.id}`);
     } catch (cause) {
-      setError(errorMessage(cause, t("collectError"), te));
+      if (current === epoch.current) setError(errorMessage(cause, t("collectError"), te));
     } finally {
-      setBusy(false);
+      if (current === epoch.current) setBusy(false);
     }
   }
   return (
@@ -116,6 +122,12 @@ export function InboxList({ brandId }: { brandId: string }) {
           className="inline-flex min-h-11 items-center text-accent underline"
         >
           {t("settings")}
+        </Link>
+      </p>
+      <p className="text-sm text-fg-secondary">
+        {t("instagramHint")}{" "}
+        <Link className="text-accent underline" href={`/${locale}/brands/${brandId}#channels`}>
+          {t("instagramSettings")}
         </Link>
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -157,6 +169,7 @@ export function InboxList({ brandId }: { brandId: string }) {
                   <span className="min-w-0 flex-1">
                     <span className="block break-words font-medium text-fg">{row.title}</span>
                     <span className="text-xs text-fg-secondary">
+                      {row.platform === "instagram_native" ? "Instagram" : "Telegram"} ·{" "}
                       {new Intl.DateTimeFormat(locale, {
                         dateStyle: "medium",
                         timeStyle: "short",
@@ -206,16 +219,32 @@ export function InboxList({ brandId }: { brandId: string }) {
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block break-words text-sm font-medium">{post.title}</span>
-                      <span className="text-xs text-fg-secondary">{post.channelName}</span>
+                      <span className="text-xs text-fg-secondary">
+                        {post.platform === "instagram_native" ? "Instagram" : "Telegram"} ·{" "}
+                        {post.channelName} ·{" "}
+                        {new Intl.DateTimeFormat(locale, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }).format(new Date(post.createdAt))}
+                      </span>
                     </span>
-                    <Button
-                      className="min-h-11"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => void collect(post.id)}
-                    >
-                      {t("collect")}
-                    </Button>
+                    {post.canCollect === false ? (
+                      <Link
+                        className="inline-flex min-h-11 items-center text-accent underline"
+                        href={`/${locale}/brands/${brandId}#channels`}
+                      >
+                        {t("instagramSettings")}
+                      </Link>
+                    ) : (
+                      <Button
+                        className="min-h-11"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void collect(post.id)}
+                      >
+                        {t(post.platform === "instagram_native" ? "collectComments" : "collect")}
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -433,6 +462,7 @@ export function InboxConversation({
       setBusy(false);
     }
   }
+  const instagram = detail?.conversation.platform === "instagram_native";
   const back = `/${locale}/brands/${brandId}/inbox`;
   return (
     <div className="space-y-5 [&_button]:min-h-11">
@@ -448,7 +478,9 @@ export function InboxConversation({
       >
         {t("backInbox")}
       </Link>
-      <p className="max-w-3xl text-sm text-fg-secondary">{t("scope")}</p>
+      <p className="max-w-3xl text-sm text-fg-secondary">
+        {t(instagram ? "instagramReadOnly" : "scope")}
+      </p>
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
@@ -484,6 +516,17 @@ export function InboxConversation({
               {t(detail.conversation.resolved ? "resolved" : "open")}
             </StatusBadge>
           </div>
+          {instagram && !detail.canCollect && detail.publicationAvailable && (
+            <p className="text-sm text-fg-secondary">
+              {t("instagramSetup")}{" "}
+              <Link
+                className="text-accent underline"
+                href={`/${locale}/brands/${brandId}#channels`}
+              >
+                {t("instagramSettings")}
+              </Link>
+            </p>
+          )}
           {isLinkableUrl(detail.conversation.postUrl) && (
             <a
               href={detail.conversation.postUrl}
@@ -495,7 +538,9 @@ export function InboxConversation({
             </a>
           )}
           <p className="text-xs text-fg-secondary">
-            {t("bounded", { limit: detail.conversation.latestWindowLimit })}
+            {t(instagram ? "instagramBounded" : "bounded", {
+              limit: detail.conversation.latestWindowLimit,
+            })}
           </p>
           {detail.conversation.collectedAt && (
             <p className="text-xs text-fg-tertiary">
@@ -525,7 +570,7 @@ export function InboxConversation({
                 )
               }
             >
-              {t("collectLatest")}
+              {t(instagram ? "collectComments" : "collectLatest")}
             </Button>
             <Button
               className="min-h-11"
@@ -542,7 +587,7 @@ export function InboxConversation({
                 )
               }
             >
-              {t("markRead")}
+              {t(instagram ? "markCommentsRead" : "markRead")}
             </Button>
             <Button
               className="min-h-11"
@@ -569,6 +614,9 @@ export function InboxConversation({
                   key={message.id}
                   className={selected?.id === message.id ? "border-accent" : undefined}
                 >
+                  {instagram && message.username && (
+                    <p className="mb-1 break-words text-sm font-medium">@{message.username}</p>
+                  )}
                   <p className="mb-2 whitespace-pre-wrap break-words text-sm">{message.body}</p>
                   <p className="mb-2 text-xs text-fg-tertiary">
                     {new Intl.DateTimeFormat(locale, {
@@ -577,36 +625,40 @@ export function InboxConversation({
                     }).format(new Date(message.publishedAt))}
                   </p>
                   {message.bodyTruncated && (
-                    <p className="text-xs text-fg-secondary">{t("truncated")}</p>
+                    <p className="text-xs text-fg-secondary">
+                      {t(instagram ? "instagramTruncated" : "truncated")}
+                    </p>
                   )}
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    size="sm"
-                    disabled={
-                      !detail.canReply ||
-                      !detail.publicationAvailable ||
-                      busy ||
-                      message.bodyTruncated ||
-                      detail.blockedReply
-                    }
-                    onClick={() => {
-                      setSelected(message);
-                      setConfirm(null);
-                      operation.current = null;
-                    }}
-                  >
-                    {t(
-                      selected?.id === message.id && selected.revision === message.revision
-                        ? "selected"
-                        : "replyTo",
-                    )}
-                  </Button>
+                  {!instagram && (
+                    <Button
+                      className="min-h-11"
+                      variant="secondary"
+                      size="sm"
+                      disabled={
+                        !detail.canReply ||
+                        !detail.publicationAvailable ||
+                        busy ||
+                        message.bodyTruncated ||
+                        detail.blockedReply
+                      }
+                      onClick={() => {
+                        setSelected(message);
+                        setConfirm(null);
+                        operation.current = null;
+                      }}
+                    >
+                      {t(
+                        selected?.id === message.id && selected.revision === message.revision
+                          ? "selected"
+                          : "replyTo",
+                      )}
+                    </Button>
+                  )}
                 </Card>
               ))
             ) : (
               <Card>
-                <EmptyState title={t("noMessages")} />
+                <EmptyState title={t(instagram ? "noComments" : "noMessages")} />
               </Card>
             )}
           </section>
@@ -624,7 +676,7 @@ export function InboxConversation({
             <Button
               className="min-h-11"
               variant="secondary"
-              disabled={busy}
+              disabled={busy || !detail.canCollect}
               onClick={() =>
                 void action(
                   `${path}/older`,
@@ -636,144 +688,150 @@ export function InboxConversation({
               {t("collectOlder")}
             </Button>
           )}
-          <Card className="space-y-3">
-            <h3 className="font-semibold">{t("writeReply")}</h3>
-            <p className="text-sm text-fg-secondary">{t("senderHint")}</p>
-            {(!detail.accountConnected || !detail.applicationConfigured) && (
-              <p className="text-sm text-fg-secondary">
-                {t("connectHint")}{" "}
-                <Link
-                  href={`/${locale}/settings/telegram`}
-                  className="inline-flex min-h-11 items-center text-accent underline"
-                >
-                  {t("settings")}
-                </Link>
-              </p>
-            )}
-            {!detail.canReply && <p className="text-sm text-fg-secondary">{t("editorRequired")}</p>}
-            {detail.blockedReply && (
-              <p role="status" className="text-sm text-fg-secondary">
-                {t("unsettled")}
-              </p>
-            )}
-            {stale && (
-              <p role="alert" className="text-sm text-danger">
-                {t("reviewSelection")}
-              </p>
-            )}
-            {selected && (
-              <blockquote className="max-h-40 overflow-auto border-l-2 border-border pl-3 text-sm text-fg-secondary">
-                {selected.body}
-              </blockquote>
-            )}
-            <Textarea
-              label={t("replyBody")}
-              value={body}
-              onChange={(event) => {
-                setBody(event.target.value);
-                setConfirm(null);
-              }}
-              maxLength={4000}
-              showCount
-              disabled={!detail.canReply || busy || detail.blockedReply}
-            />
-            <Button
-              className="min-h-11"
-              disabled={
-                busy ||
-                !selected ||
-                !body.trim() ||
-                Boolean(stale) ||
-                !detail.canReply ||
-                !detail.accountConnected ||
-                !detail.applicationConfigured ||
-                detail.blockedReply ||
-                !detail.publicationAvailable
-              }
-              onClick={() => void prepare()}
-            >
-              {t("reviewSend")}
-            </Button>
-          </Card>
-          <section className="space-y-3" aria-label={t("receipts")}>
-            <h3 className="font-semibold">{t("receipts")}</h3>
-            {detail.replies.map((reply) => (
-              <Card key={reply.id} className="space-y-2">
-                <StatusBadge
-                  status={
-                    reply.status === "sent" || reply.status === "confirmed_sent"
-                      ? "published"
-                      : reply.status === "sending" || reply.status === "unknown"
-                        ? "review"
-                        : "failed"
-                  }
-                >
-                  {t(`receiptStatus.${reply.status}`)}
-                </StatusBadge>
-                <blockquote className="max-h-32 overflow-auto border-l-2 border-border pl-3 text-sm text-fg-secondary">
-                  {reply.targetMessageBody}
-                </blockquote>
-                <p className="whitespace-pre-wrap break-words text-sm">{reply.body}</p>
-                <p className="text-xs text-fg-secondary">
-                  {t("sentAs", { sender: reply.senderLabel })}
-                </p>
-                {reply.receiptContradiction && (
-                  <p role="alert" className="text-sm text-danger">
-                    {t("receiptContradiction")}
+          {!instagram && (
+            <>
+              <Card className="space-y-3">
+                <h3 className="font-semibold">{t("writeReply")}</h3>
+                <p className="text-sm text-fg-secondary">{t("senderHint")}</p>
+                {(!detail.accountConnected || !detail.applicationConfigured) && (
+                  <p className="text-sm text-fg-secondary">
+                    {t("connectHint")}{" "}
+                    <Link
+                      href={`/${locale}/settings/telegram`}
+                      className="inline-flex min-h-11 items-center text-accent underline"
+                    >
+                      {t("settings")}
+                    </Link>
                   </p>
                 )}
-                {reply.providerReceipts.map((evidence) => (
-                  <p
-                    key={JSON.stringify([evidence.messageId, evidence.url])}
-                    className="text-xs text-fg-secondary"
-                  >
-                    {t("acceptanceEvidence", { messageId: evidence.messageId })}
-                    {evidence.url && isLinkableUrl(evidence.url) && (
-                      <>
-                        {" "}
+                {!detail.canReply && (
+                  <p className="text-sm text-fg-secondary">{t("editorRequired")}</p>
+                )}
+                {detail.blockedReply && (
+                  <p role="status" className="text-sm text-fg-secondary">
+                    {t("unsettled")}
+                  </p>
+                )}
+                {stale && (
+                  <p role="alert" className="text-sm text-danger">
+                    {t("reviewSelection")}
+                  </p>
+                )}
+                {selected && (
+                  <blockquote className="max-h-40 overflow-auto border-l-2 border-border pl-3 text-sm text-fg-secondary">
+                    {selected.body}
+                  </blockquote>
+                )}
+                <Textarea
+                  label={t("replyBody")}
+                  value={body}
+                  onChange={(event) => {
+                    setBody(event.target.value);
+                    setConfirm(null);
+                  }}
+                  maxLength={4000}
+                  showCount
+                  disabled={!detail.canReply || busy || detail.blockedReply}
+                />
+                <Button
+                  className="min-h-11"
+                  disabled={
+                    busy ||
+                    !selected ||
+                    !body.trim() ||
+                    Boolean(stale) ||
+                    !detail.canReply ||
+                    !detail.accountConnected ||
+                    !detail.applicationConfigured ||
+                    detail.blockedReply ||
+                    !detail.publicationAvailable
+                  }
+                  onClick={() => void prepare()}
+                >
+                  {t("reviewSend")}
+                </Button>
+              </Card>
+              <section className="space-y-3" aria-label={t("receipts")}>
+                <h3 className="font-semibold">{t("receipts")}</h3>
+                {detail.replies.map((reply) => (
+                  <Card key={reply.id} className="space-y-2">
+                    <StatusBadge
+                      status={
+                        reply.status === "sent" || reply.status === "confirmed_sent"
+                          ? "published"
+                          : reply.status === "sending" || reply.status === "unknown"
+                            ? "review"
+                            : "failed"
+                      }
+                    >
+                      {t(`receiptStatus.${reply.status}`)}
+                    </StatusBadge>
+                    <blockquote className="max-h-32 overflow-auto border-l-2 border-border pl-3 text-sm text-fg-secondary">
+                      {reply.targetMessageBody}
+                    </blockquote>
+                    <p className="whitespace-pre-wrap break-words text-sm">{reply.body}</p>
+                    <p className="text-xs text-fg-secondary">
+                      {t("sentAs", { sender: reply.senderLabel })}
+                    </p>
+                    {reply.receiptContradiction && (
+                      <p role="alert" className="text-sm text-danger">
+                        {t("receiptContradiction")}
+                      </p>
+                    )}
+                    {reply.providerReceipts.map((evidence) => (
+                      <p
+                        key={JSON.stringify([evidence.messageId, evidence.url])}
+                        className="text-xs text-fg-secondary"
+                      >
+                        {t("acceptanceEvidence", { messageId: evidence.messageId })}
+                        {evidence.url && isLinkableUrl(evidence.url) && (
+                          <>
+                            {" "}
+                            <a
+                              href={evidence.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-11 items-center text-accent underline"
+                            >
+                              {t("inspectReply")}
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    ))}
+                    {reply.externalUrl &&
+                      isLinkableUrl(reply.externalUrl) &&
+                      !reply.providerReceipts.some(
+                        (evidence) => evidence.url === reply.externalUrl,
+                      ) && (
                         <a
-                          href={evidence.url}
+                          href={reply.externalUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-11 items-center text-accent underline"
+                          className="inline-flex min-h-11 items-center text-sm text-accent underline"
                         >
                           {t("inspectReply")}
                         </a>
-                      </>
+                      )}
+                    {reply.canResolve && detail.canReply && (
+                      <Button
+                        className="min-h-11"
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => void prepareSettlement(reply)}
+                      >
+                        {t("settle")}
+                      </Button>
                     )}
-                  </p>
+                    {!reply.canResolve &&
+                      (reply.status === "sending" || reply.status === "unknown") && (
+                        <p className="text-xs text-fg-secondary">{t("settlementWait")}</p>
+                      )}
+                  </Card>
                 ))}
-                {reply.externalUrl &&
-                  isLinkableUrl(reply.externalUrl) &&
-                  !reply.providerReceipts.some(
-                    (evidence) => evidence.url === reply.externalUrl,
-                  ) && (
-                    <a
-                      href={reply.externalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center text-sm text-accent underline"
-                    >
-                      {t("inspectReply")}
-                    </a>
-                  )}
-                {reply.canResolve && detail.canReply && (
-                  <Button
-                    className="min-h-11"
-                    variant="secondary"
-                    disabled={busy}
-                    onClick={() => void prepareSettlement(reply)}
-                  >
-                    {t("settle")}
-                  </Button>
-                )}
-                {!reply.canResolve &&
-                  (reply.status === "sending" || reply.status === "unknown") && (
-                    <p className="text-xs text-fg-secondary">{t("settlementWait")}</p>
-                  )}
-              </Card>
-            ))}
-          </section>
+              </section>
+            </>
+          )}
         </>
       )}
       <Modal

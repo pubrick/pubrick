@@ -1,4 +1,5 @@
 import {
+  inboxCollectSchema,
   type PublicationResultsPage,
   publicationResultsPageSchema,
   publicationResultsQuerySchema,
@@ -6,6 +7,7 @@ import {
 } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { routerMock } from "@/test/next-navigation.stub";
 import { act, render, screen, waitFor, within } from "@/test/render";
 import en from "../../../../../../messages/en.json";
 import es from "../../../../../../messages/es.json";
@@ -303,6 +305,36 @@ function instagramFixture() {
 }
 
 describe("Instagram results", () => {
+  it("collects a confirmed post into Inbox once and links back to a saved conversation", async () => {
+    const page = instagramFixture();
+    const post = page.rows[0];
+    if (!post) throw new Error("Missing receipt");
+    post.instagramComments = { canCollect: true, conversationId: null };
+    const writes: unknown[] = [];
+    install((url, init) => {
+      if (init?.method === "POST") {
+        expect(url).toBe(`/api/brands/${brandId}/inbox/collect`);
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        expect(inboxCollectSchema.parse(body)).toEqual(body);
+        return response({ id: channelId });
+      }
+      return response(page);
+    });
+    const view = render(
+      <PublicationResults brandId={brandId} days={30} canManage onComments={vi.fn()} />,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Collect comments" }));
+    expect(writes).toEqual([{ publicationId: post.id }]);
+    const href = `/en/brands/${brandId}/inbox/${channelId}`;
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith(href));
+    post.instagramComments = { canCollect: false, conversationId: channelId };
+    view.rerender(<PublicationResults brandId={brandId} days={7} canManage onComments={vi.fn()} />);
+    expect(await screen.findByRole("link", { name: "Open comments" })).toHaveAttribute(
+      "href",
+      href,
+    );
+  });
   it("compares whole-period formats by the selected metric's coverage and copies only a summary", async () => {
     const user = userEvent.setup();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

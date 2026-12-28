@@ -102,6 +102,10 @@ describe("Meta managed connection controls", () => {
     await user.click(screen.getByText(en.MetaConnections.insights));
     const choice = () => screen.getByRole("checkbox", { name: en.MetaConnections.requestInsights });
     expect(choice()).not.toBeChecked();
+    const comments = () =>
+      screen.getByRole("checkbox", { name: en.MetaConnections.requestComments });
+    expect(comments()).not.toBeChecked();
+    await user.click(comments());
     await user.click(choice());
     await user.click(screen.getByRole("button", { name: en.MetaConnections.reconnect }));
     const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body));
@@ -113,9 +117,11 @@ describe("Meta managed connection controls", () => {
       channelId: id,
       expectedGeneration: 3,
       requestInsights: true,
+      requestComments: true,
     });
     expect(metaAuthorizationStartSchema.parse(sent)).toEqual(sent);
     view.rerender(actions(4, "instagram_business_basic"));
+    expect(comments()).not.toBeChecked();
     expect(choice()).not.toBeChecked();
     view.rerender(actions(5, "instagram_business_basic instagram_business_manage_insights"));
     expect(choice()).toBeChecked();

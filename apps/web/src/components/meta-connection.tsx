@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  hasInstagramCommentsScope,
   hasInstagramInsightsScope,
   type MetaConnection,
   type MetaConnectionProvider,
@@ -16,18 +17,22 @@ import { Button } from "./ui/button";
 import { Modal } from "./ui/modal";
 import { StatusBadge } from "./ui/status-badge";
 
-export function InstagramInsightsChoice({
+export function InstagramPermissions({
   checked,
+  comments,
+  onComments,
   disabled,
   onChange,
 }: {
   checked: boolean;
+  comments: boolean;
+  onComments: (enabled: boolean) => void;
   disabled: boolean;
   onChange: (enabled: boolean) => void;
 }) {
   const t = useTranslations("MetaConnections");
   return (
-    <Advanced label={t("insights")} dirty={checked} className="max-w-sm">
+    <Advanced label={t("insights")} dirty={checked || comments} className="max-w-sm">
       <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
         <input
           type="checkbox"
@@ -39,6 +44,17 @@ export function InstagramInsightsChoice({
         {t("requestInsights")}
       </label>
       <p className="text-sm text-fg-secondary">{t("insightsHint")}</p>
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 accent-accent"
+          checked={comments}
+          disabled={disabled}
+          onChange={(event) => onComments(event.target.checked)}
+        />
+        {t("requestComments")}
+      </label>
+      <p className="text-sm text-fg-secondary">{t("commentsHint")}</p>
     </Advanced>
   );
 }
@@ -78,9 +94,12 @@ export function MetaConnectionSummary({
       )}
       <span>{t(`capability.${provider}`)}</span>
       {provider === "instagram_native" && connection?.state === "connected" && (
-        <span>
-          {t(hasInstagramInsightsScope(connection.scopes) ? "insightsGranted" : "publishingOnly")}
-        </span>
+        <>
+          {hasInstagramInsightsScope(connection.scopes) && <span>{t("insightsGranted")}</span>}
+          {hasInstagramCommentsScope(connection.scopes) && <span>{t("commentsGranted")}</span>}
+          {!hasInstagramInsightsScope(connection.scopes) &&
+            !hasInstagramCommentsScope(connection.scopes) && <span>{t("publishingOnly")}</span>}
+        </>
       )}
     </span>
   );
@@ -116,6 +135,15 @@ export function MetaConnectionActions({
       ? insightsChoice.enabled
       : channel.connection?.state !== "disconnected" &&
         hasInstagramInsightsScope(channel.connection?.scopes));
+  const [commentsChoice, setCommentsChoice] = useState<{ scope: string; enabled: boolean } | null>(
+    null,
+  );
+  const requestComments =
+    provider === "instagram_native" &&
+    (commentsChoice?.scope === scope
+      ? commentsChoice.enabled
+      : channel.connection?.state !== "disconnected" &&
+        hasInstagramCommentsScope(channel.connection?.scopes));
   const open = confirmationScope === scope;
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -139,6 +167,7 @@ export function MetaConnectionActions({
         brandId,
         name: channel.name,
         locale,
+        ...(requestComments && { requestComments }),
         ...(requestInsights && { requestInsights }),
         channelId: channel.id,
         expectedGeneration: generation,
@@ -182,8 +211,10 @@ export function MetaConnectionActions({
   return (
     <>
       {provider === "instagram_native" && generation !== undefined && (
-        <InstagramInsightsChoice
+        <InstagramPermissions
           checked={requestInsights}
+          comments={requestComments}
+          onComments={(enabled) => setCommentsChoice({ scope, enabled })}
           disabled={busy}
           onChange={(enabled) => setInsightsChoice({ scope, enabled })}
         />

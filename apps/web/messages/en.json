@@ -1962,7 +1962,9 @@
     "instagram_review_in_editor": "Review these Instagram files in the content editor.",
     "linkedin_document_render_failed": "Could not render the PDF. Check slide text and images, then try again.",
     "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version.",
-    "visual_series_changed": "The post or a selected format has changed. Reopen the series to use the latest version."
+    "visual_series_changed": "The post or a selected format has changed. Reopen the series to use the latest version.",
+    "inbox_instagram_access": "Reconnect Instagram with comment access in the brand settings.",
+    "inbox_instagram_failed": "Instagram could not return comments. Refresh the latest comments or check the connection."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -3632,22 +3634,22 @@
   },
   "Inbox": {
     "title": "Inbox",
-    "scope": "Text replies to saved public Telegram publications. Direct messages, media-only replies and protected messages are outside this inbox.",
+    "scope": "Read Instagram comments and replies to public Telegram posts. Direct messages, media-only replies and protected messages are outside this inbox.",
     "backBrand": "Back to brand",
     "backInbox": "Back to inbox",
     "loadError": "Could not load the inbox.",
-    "collectError": "Could not collect replies. Check Telegram access.",
+    "collectError": "Could not collect comments. Check channel access.",
     "sendError": "Could not complete the reply. Reload its receipt before trying again.",
     "refreshList": "Refresh list",
     "windowHint": "Newest collected activity first. Loading more keeps this activity window; refresh for later collections and state changes.",
-    "empty": "No collected discussions match this view. Choose a published Telegram post to collect replies.",
+    "empty": "No collected discussions match this view. Choose a publication or change the filter.",
     "discover": "Choose a publication",
     "loadMore": "More discussions",
     "unread": "Unread",
     "resolved": "Resolved",
     "open": "Open",
-    "collectHint": "Read up to 50 provider messages per window without AI. Continue with older windows. Stored text may differ from Telegram.",
-    "noPublications": "Publish a public Telegram post to collect its discussion here.",
+    "collectHint": "Collect up to 50 messages at a time without AI. Saved text may differ from the live post.",
+    "noPublications": "Publish through Pubrick to collect Instagram comments or public Telegram replies here.",
     "collect": "Collect replies",
     "morePublications": "More publications",
     "reload": "Reload saved discussion",
@@ -3708,10 +3710,20 @@
     "collectedAt": "Collected: {time}",
     "reviewSelection": "Select the latest saved version of this message. Your reply text is preserved.",
     "publicationUnavailable": "This saved discussion is read-only because its publication or channel is no longer available.",
-    "read": "Read"
+    "read": "Read",
+    "instagramSettings": "Instagram settings",
+    "instagramSetup": "To collect new comments, reconnect Instagram with comment access.",
+    "instagramReadOnly": "Instagram · Read-only. Marking a discussion read or resolved only changes its status in Pubrick.",
+    "instagramBounded": "Up to {limit} top-level comments per request. Replies and deletions are not tracked.",
+    "instagramTruncated": "Long comment shortened. Read the full text in Instagram.",
+    "openComments": "Open comments",
+    "collectComments": "Collect comments",
+    "instagramHint": "Comment access is optional and can be enabled in Channels.",
+    "markCommentsRead": "Mark comments as read",
+    "noComments": "No text comments collected yet."
   },
   "MetaConnections": {
-    "insights": "Instagram insights",
+    "insights": "Instagram permissions",
     "requestInsights": "Request access to post metrics",
     "insightsHint": "Instagram will ask for permission when you connect. Automatic updates are a separate option.",
     "insightsGranted": "Insights permission granted",
@@ -3759,7 +3771,10 @@
     "editHint": "Rename this channel here. Use Reconnect to renew access to the same account.",
     "pageIdentity": "Page ID: {id}",
     "reloadRequired": "Reload this channel to read its current connection.",
-    "reload": "Reload channel"
+    "reload": "Reload channel",
+    "requestComments": "Read comments in Inbox",
+    "commentsHint": "Optional. Instagram asks to manage comments. Pubrick only reads them when you choose a post.",
+    "commentsGranted": "Comment access granted"
   },
   "MetaPreparations": {
     "title": "Meta preparation",

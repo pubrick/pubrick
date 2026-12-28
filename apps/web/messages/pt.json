@@ -1962,7 +1962,9 @@
     "instagram_review_in_editor": "Revise os arquivos do Instagram no editor de conteúdo.",
     "linkedin_document_render_failed": "Não foi possível gerar o PDF. Confira o texto e as imagens e tente novamente.",
     "linkedin_delivery_locked": "Esta versão está bloqueada. Para fazer alterações, edite o PDF do LinkedIn na publicação de origem e aprove uma nova versão.",
-    "visual_series_changed": "A publicação ou um formato mudou. Reabra a série para usar a versão mais recente."
+    "visual_series_changed": "A publicação ou um formato mudou. Reabra a série para usar a versão mais recente.",
+    "inbox_instagram_access": "Reconecte o Instagram com acesso aos comentários nas configurações da marca.",
+    "inbox_instagram_failed": "O Instagram não retornou os comentários. Atualize os mais recentes ou confira a conexão."
   },
   "CalendarMemorable": {
     "title": "Datas comemorativas",
@@ -3632,22 +3634,22 @@
   },
   "Inbox": {
     "title": "Caixa de entrada",
-    "scope": "Respostas de texto às publicações públicas salvas do Telegram. Não inclui mensagens privadas, apenas mídia ou protegidas.",
+    "scope": "Leia comentários do Instagram e respostas a publicações públicas do Telegram. Mensagens diretas, protegidas e respostas sem texto ficam de fora.",
     "backBrand": "Voltar à marca",
     "backInbox": "Voltar à caixa",
     "loadError": "Não foi possível carregar a caixa.",
-    "collectError": "Não foi possível coletar respostas. Verifique o acesso ao Telegram.",
+    "collectError": "Não foi possível carregar os comentários. Confira o acesso ao canal.",
     "sendError": "Não foi possível concluir a resposta. Recarregue o comprovante antes de tentar novamente.",
     "refreshList": "Atualizar lista",
     "windowHint": "Atividade coletada mais recente primeiro. Carregar mais mantém esta janela; atualize para novas coletas e estados.",
-    "empty": "Nenhuma conversa coletada corresponde a esta visualização. Escolha uma publicação do Telegram para coletar respostas.",
+    "empty": "Nenhuma conversa nesta visualização. Escolha uma publicação ou mude o filtro.",
     "discover": "Escolher publicação",
     "loadMore": "Mais conversas",
     "unread": "Não lida",
     "resolved": "Resolvida",
     "open": "Aberta",
-    "collectHint": "Leia até 50 mensagens por janela, sem IA. Continue com janelas anteriores. O texto salvo pode diferir do Telegram.",
-    "noPublications": "Publique em um canal público do Telegram para coletar a conversa.",
+    "collectHint": "Carregue até 50 mensagens por vez sem IA. O texto salvo pode mudar na plataforma.",
+    "noPublications": "Publique pelo Pubrick para coletar comentários do Instagram ou respostas públicas do Telegram aqui.",
     "collect": "Coletar respostas",
     "morePublications": "Mais publicações",
     "reload": "Recarregar conversa salva",
@@ -3708,10 +3710,20 @@
     "collectedAt": "Coletado: {time}",
     "reviewSelection": "Selecione a versão salva mais recente da mensagem. Seu texto foi preservado.",
     "publicationUnavailable": "Esta conversa salva é somente leitura porque a publicação ou o canal não está mais disponível.",
-    "read": "Lida"
+    "read": "Lida",
+    "instagramSettings": "Configurações do Instagram",
+    "instagramSetup": "Para coletar novos comentários, reconecte o Instagram com acesso aos comentários.",
+    "instagramReadOnly": "Instagram · Somente leitura. Marcar como lida ou resolvida só altera a conversa no Pubrick.",
+    "instagramBounded": "Até {limit} comentários principais por solicitação. Respostas e exclusões não são acompanhadas.",
+    "instagramTruncated": "Comentário abreviado. Leia o texto completo no Instagram.",
+    "openComments": "Abrir comentários",
+    "collectComments": "Carregar comentários",
+    "instagramHint": "O acesso aos comentários é opcional e pode ser ativado em Canais.",
+    "markCommentsRead": "Marcar comentários como lidos",
+    "noComments": "Nenhum comentário de texto coletado ainda."
   },
   "MetaConnections": {
-    "insights": "Estatísticas do Instagram",
+    "insights": "Permissões do Instagram",
     "requestInsights": "Solicitar acesso às métricas das publicações",
     "insightsHint": "O Instagram solicitará permissão ao conectar a conta. As atualizações automáticas são ativadas separadamente.",
     "insightsGranted": "Permissão para estatísticas concedida",
@@ -3759,7 +3771,10 @@
     "editHint": "Renomeie este canal aqui. Use Reconectar para renovar o acesso à mesma conta.",
     "pageIdentity": "ID da página: {id}",
     "reloadRequired": "Recarregue este canal para consultar a conexão atual.",
-    "reload": "Recarregar canal"
+    "reload": "Recarregar canal",
+    "requestComments": "Ler comentários na caixa de entrada",
+    "commentsHint": "Opcional. O Instagram pede acesso para gerenciar comentários. O Pubrick só os lê quando você escolhe uma publicação.",
+    "commentsGranted": "Acesso aos comentários concedido"
   },
   "MetaPreparations": {
     "title": "Preparação do Meta",
