@@ -3818,7 +3818,7 @@
     "commentsGranted": "Acesso aos comentários concedido",
     "allowActions": "Permitir respostas e moderação",
     "disableActions": "Desativar respostas e moderação",
-    "actionsHint": "Editores podem responder publicamente, ocultar comentários e voltar a exibi-los. A reconexão desativa esta opção."
+    "actionsHint": "Proprietários, administradores, membros e editores com acesso à marca podem responder publicamente, ocultar comentários e voltar a exibi-los. A reconexão desativa esta opção."
   },
   "MetaPreparations": {
     "title": "Preparação do Meta",

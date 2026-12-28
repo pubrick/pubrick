@@ -3818,7 +3818,7 @@
     "commentsGranted": "Comment access granted",
     "allowActions": "Allow replies and moderation",
     "disableActions": "Disable replies and moderation",
-    "actionsHint": "Editors can post public replies, hide comments and show them again. Reconnecting turns this off."
+    "actionsHint": "Owners, admins, members and editors with brand access can reply publicly, hide comments and show them again. Reconnecting turns this off."
   },
   "MetaPreparations": {
     "title": "Meta preparation",

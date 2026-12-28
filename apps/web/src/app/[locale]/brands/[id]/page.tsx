@@ -288,11 +288,16 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
     [router, locale, t, te],
   );
 
+  const channelRead = useRef(0);
   const loadChannels = useCallback(() => {
+    const read = ++channelRead.current;
     setChannelsError(null);
     api<Channel[]>(`/api/channels?brandId=${id}`)
-      .then(setChannels)
+      .then((rows) => {
+        if (read === channelRead.current) setChannels(rows);
+      })
       .catch((err) => {
+        if (read !== channelRead.current) return;
         // This used to be `.catch(() => {})`. A 500 or a dead network then
         // rendered the brand name, the "Channels" heading and the add form
         // with no list — which is precisely what a brand with no channels
@@ -353,7 +358,10 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
   useEffect(() => {
     // Read the cache while this screen stays open; the GET never tests a token.
     const timer = window.setInterval(loadChannels, 5 * 60_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      channelRead.current++;
+      window.clearInterval(timer);
+    };
   }, [loadChannels]);
 
   function startProfileEditing() {
@@ -677,6 +685,8 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
       | "linkedinInsightsEnabled"
       | "instagramActionsEnabled" = "metricsAutoRefresh",
   ) {
+    const isCurrentBrand = () =>
+      metaEntryMounted.current && currentMetaEntryScope.current.startsWith(`${id}/`);
     setSettingBusy((previous) => ({ ...previous, [channel.id]: true }));
     setSettingError((previous) => ({ ...previous, [channel.id]: "" }));
     try {
@@ -689,10 +699,19 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
           }),
         }),
       });
+      if (!isCurrentBrand()) return;
+      // A poll started before the PATCH may still carry the previous permission.
+      channelRead.current++;
       setChannels(
         (previous) => previous?.map((item) => (item.id === channel.id ? updated : item)) ?? null,
       );
     } catch (err) {
+      if (!isCurrentBrand()) return;
+      if (setting === "instagramActionsEnabled") {
+        // A lost response can mean a successful write. Reconcile before offering another toggle.
+        setChannels(null);
+        loadChannels();
+      }
       const message = describeError(err);
       if (message) setSettingError((previous) => ({ ...previous, [channel.id]: message }));
     } finally {
