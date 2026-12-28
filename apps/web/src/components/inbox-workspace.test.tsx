@@ -91,6 +91,7 @@ describe("supported conversation inbox UX", () => {
 
   it("shows a read-only Instagram discussion without any Telegram reply controls", async () => {
     const current = detail();
+    signedInOrganization("Inbox team", "owner");
     current.conversation.platform = "instagram_native";
     current.conversation.postUrl = null;
     current.canReply = false;
@@ -111,6 +112,24 @@ describe("supported conversation inbox UX", () => {
       `/en/brands/${brand}#channels`,
     );
     expect(screen.getByRole("button", { name: en.Inbox.resolve })).toBeEnabled();
+  });
+
+  it("tells editors who can grant access without sending them to manager settings", async () => {
+    signedInOrganization("Inbox team", "editor");
+    const current = detail();
+    current.conversation.platform = "instagram_native";
+    current.conversation.postUrl = null;
+    current.canReply = false;
+    current.canCollect = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(current)),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    expect(
+      await screen.findByText("Ask an owner or admin to enable Instagram comment access."),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Instagram settings" })).toBeNull();
   });
 
   it("acknowledges saved read and resolved state visibly using the viewed activity revision", async () => {

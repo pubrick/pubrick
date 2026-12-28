@@ -545,7 +545,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .send({ action: "resolve", expectedActivityRevision: latest.conversation.activityRevision })
       .expect(200);
     expect((await collect().expect(200)).body.resolved).toBe(true);
-    readComments.mockResolvedValueOnce({ messages: [message(22)], after: null });
+    readComments.mockResolvedValueOnce({ messages: [message(22)], after: "previousGeneration" });
     expect((await collect().expect(200)).body).toMatchObject({ resolved: false, unread: true });
     const list = await owner.agent.get(path).expect(200);
     expect(list.body.rows).toHaveLength(1);
@@ -561,6 +561,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
         body: "No",
       })
       .expect(409);
+    expect((await detail()).conversation.hasOlder).toBe(true);
     readComments.mockImplementationOnce(async () => {
       await db
         .update(schema.channels)
@@ -569,7 +570,16 @@ describe.skipIf(!url)("publication result cohorts", () => {
       return { messages: [message(30)], after: null };
     });
     await collect().expect(409);
-    expect((await detail()).messages.rows[0]?.body).toBe("Clay 22");
+    const reconnected = await detail();
+    expect(reconnected.messages.rows[0]?.body).toBe("Clay 22");
+    expect(reconnected.canCollect).toBe(true);
+    expect(reconnected.conversation.hasOlder).toBe(false);
+    await owner.agent
+      .post(`${url}/older`)
+      .send({ expectedCollectionRevision: reconnected.conversation.collectionRevision })
+      .expect(409);
+    expect((await collect().expect(200)).body.hasOlder).toBe(true);
+    expect(readComments.mock.calls.at(-1)?.at(-1)).toBeNull();
     await db
       .update(schema.channels)
       .set({ connectionExpiresAt: new Date(0) })
@@ -581,7 +591,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .set({ connectionTarget: "instagram:99" })
       .where(eq(schema.channels.id, channelId));
     await collect().expect(409);
-    expect(readComments).toHaveBeenCalledTimes(5);
+    expect(readComments).toHaveBeenCalledTimes(6);
   });
   it("keeps analytics access separate from Instagram comment consent", async () => {
     const owner = await fixture();
