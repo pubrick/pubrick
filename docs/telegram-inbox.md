@@ -5,6 +5,9 @@ Telegram publications**. It does not claim direct-message access, a complete
 account inbox, private publication discovery, protected content, or media-only
 message support. LinkedIn and WordPress conversations are not supported.
 
+The same Inbox also shows [Instagram comments](instagram-inbox.md).
+The Telegram account and reply controls below apply only to Telegram.
+
 ## Read and triage
 
 1. Open a brand, choose **Inbox**, then **Choose a publication**.

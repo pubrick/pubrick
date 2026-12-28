@@ -33,25 +33,22 @@ a matching [results check](publication-results.md#linkedin-page-analytics).
 
 The open-source and hosted editions share these milestones. Publish English-first setup instructions, a small reusable example with openly licensed assets, and the supported-format table alongside each released slice. Hosted beta operations can proceed in parallel when the domain, mail and operator access are available. Payments remain deferred.
 
-## Next candidate: Instagram comments in the brand Inbox
+## Instagram comments in the brand Inbox
 
-Start with read-only collection for a confirmed Instagram photo, carousel or
-Reel. A creator should be able to open the corresponding conversation from
-the post, mark it resolved and see it reopen when a new comment arrives.
-Keep [Telegram discussions](telegram-inbox.md) working independently.
+The [read-only workflow](instagram-inbox.md) covers confirmed photos,
+carousels and Reels. Editors can start from Analytics or Inbox, resolve a
+discussion and see it reopen on collection of new text. Optional comment
+access is separate from Insights. [Telegram discussions](telegram-inbox.md)
+retain their own account and reply controls.
 
-- Request optional comment access only when the owner enables the feature.
-  Publishing, export and insights must still work when access is declined.
-  [Meta's media comments reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments)
-  lists `instagram_business_manage_comments` for Instagram Login and rules
-  out timestamp filters. Use bounded pages and deduplicate by provider ID.
-- Use the final media receipt and account identity. Keep provider IDs as
-  opaque strings and page state separate from Telegram's numeric offsets.
-  Check workspace and brand access on every read and change.
-- Test overlapping pages, an expired grant, a changed account, two brands
-  and a returning editor. Record a separate live read against an authorized
-  account. Defer replies, moderation and direct messages until the read
-  workflow has evidence.
+Local evidence covers overlapping pages, expired access, an account change
+during collection, workspace and brand separation, and mobile triage after
+a reload. The browser fixture uses a saved comment without a live token.
+
+**Next validation** — compare the saved text and time with a known comment
+on an authorized professional account. Repeat the read and check that a new
+comment reopens the resolved discussion. Keep Instagram replies, moderation
+and direct messages deferred until the live read is verified.
 
 ## How we decide what is ready before we have users
 

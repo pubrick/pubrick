@@ -11,6 +11,14 @@ Every transaction that takes row locks on more than one of these tables takes
 them in that order. A transaction that needs only some of them skips the rest;
 it never goes backwards.
 
+Instagram Inbox collection checks the organization, session and brand,
+then takes shared locks on the channel and publication in that order.
+It claims the publication before locking an existing conversation for
+older pages. The transaction ends before contacting Instagram. The save
+transaction repeats authorization and the channel and publication checks,
+locks the current lease, then writes the conversation, messages and activity.
+A changed account generation, credential or receipt invalidates the response.
+
 Instagram projects and LinkedIn documents serialize edits and approval on the
 content row, after organization and brand key-share locks. Saving the document reads
 Page identity without locking channels. Enqueue renders before admission,

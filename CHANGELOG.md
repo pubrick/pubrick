@@ -7,6 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Collect top-level [Instagram comments](docs/instagram-inbox.md) on demand
+  for directly published photos, carousels and Reels. Open saved discussions
+  from Analytics and mark them read or resolved alongside Telegram in Inbox.
+  Comment access is optional and requires a new Instagram login.
+
 - [Plan a series](docs/examples/instagram-carousel/README.md#plan-four-formats-from-one-post)
   from a saved post. Select any combination of Instagram carousel, Reel,
   Stories and LinkedIn PDF. Existing projects keep their edits and approvals.
