@@ -375,21 +375,34 @@ export function InboxList({ brandId }: { brandId: string }) {
   );
 }
 
-export function InboxConversation({
+type ConversationProps = { brandId: string; conversationId: string };
+
+export function InboxConversation(props: ConversationProps) {
+  const params = useSearchParams();
+  const pendingOnly = params.get("view") === "pending";
+  // A page or action started in one view can finish after the other view has opened.
+  // Never reuse its cursor, receipt state or reload callback across these boundaries.
+  return (
+    <ConversationView
+      key={`${props.brandId}:${props.conversationId}:${pendingOnly}`}
+      {...props}
+      pendingOnly={pendingOnly}
+      view={readView(params)}
+    />
+  );
+}
+
+function ConversationView({
   brandId,
   conversationId,
-}: {
-  brandId: string;
-  conversationId: string;
-}) {
+  view,
+  pendingOnly,
+}: ConversationProps & { view: InboxView; pendingOnly: boolean }) {
   const t = useTranslations("Inbox");
   const te = useTranslations("Errors");
   const locale = useLocale();
   const base = `/api/brands/${brandId}/inbox`;
   const path = `${base}/${conversationId}`;
-  const params = useSearchParams();
-  const view = readView(params);
-  const pendingOnly = params.get("view") === "pending";
   const detailPath = pendingOnly ? `${path}?view=pending` : path;
   const [settledStatus, setSettledStatus] = useState<
     "confirmed_sent" | "confirmed_not_sent" | null
@@ -454,8 +467,6 @@ export function InboxConversation({
     [detailPath, pendingOnly, t, te],
   );
   useEffect(() => {
-    setDetail(null);
-    setSettledStatus(null);
     void load();
     return () => {
       ++epoch.current;
