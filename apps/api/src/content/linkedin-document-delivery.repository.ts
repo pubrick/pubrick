@@ -49,6 +49,14 @@ export class LinkedinDocumentDeliveryRepository {
     private readonly documents: LinkedinDocumentRepository,
     private readonly content: ContentRepository,
   ) {}
+  async receipt(orgId: string, itemId: string) {
+    const [entry] = await db
+      .select({ pdf: deliveries.pdf })
+      .from(deliveries)
+      .where(and(eq(deliveries.orgId, orgId), eq(deliveries.deliveryItemId, itemId)));
+    if (!entry) throw notFound("content_not_found", "Document delivery not found");
+    return entry.pdf;
+  }
   async preview(orgId: string, itemId: string, revision: number, position: number) {
     const doc = await this.documents.get(orgId, itemId);
     const slide = doc?.slides[position - 1];
@@ -68,6 +76,11 @@ export class LinkedinDocumentDeliveryRepository {
       return bytes;
     });
     return { current, pdf };
+  }
+  async review(orgId: string, itemId: string, revision: number) {
+    // Refuse an unreadable or oversized page before accepting editorial approval.
+    await this.render(orgId, itemId, revision);
+    return this.documents.checkRevision(orgId, itemId, revision, "review");
   }
   async download(orgId: string, itemId: string, revision: number) {
     const { pdf } = await this.render(orgId, itemId, revision);
@@ -89,27 +102,26 @@ export class LinkedinDocumentDeliveryRepository {
         { ...tenantQuotaMode(), authorizeActor: authorizeRequestActor },
         { resource: "mediaBytes", additional: pdf.length },
         async (tx) => {
-          const page = await pageIdentity(
-            tx,
-            orgId,
-            await this.sourceBrand(orgId, itemId, tx),
-            current.pageUrn,
-          );
-          if (!page || !current.pageUrn || page.name !== current.pageName) throw changed();
-          const [locked] = await tx
-            .select({ id: channels.id })
-            .from(channels)
-            .where(
-              and(
-                eq(channels.orgId, orgId),
-                eq(channels.id, page.id),
-                eq(channels.connectionTarget, current.pageUrn),
-                eq(channels.connectionAccount, page.name),
-              ),
-            )
-            .for("share");
-          if (!locked) throw changed();
-          const item = await lockProjectItem(tx, orgId, itemId);
+          let pageId: string | undefined;
+          const item = await lockProjectItem(tx, orgId, itemId, async (brandId) => {
+            const page = await pageIdentity(tx, orgId, brandId, current.pageUrn);
+            if (!page || !current.pageUrn || page.name !== current.pageName) throw changed();
+            const [locked] = await tx
+              .select({ id: channels.id })
+              .from(channels)
+              .where(
+                and(
+                  eq(channels.orgId, orgId),
+                  eq(channels.id, page.id),
+                  eq(channels.connectionTarget, current.pageUrn),
+                  eq(channels.connectionAccount, page.name),
+                ),
+              )
+              .for("share");
+            if (!locked) throw changed();
+            pageId = locked.id;
+          });
+          if (!pageId || !current.pageUrn || !current.pageName) throw changed();
           const live = await linkedinReview(tx, orgId, itemId);
           if (!live || live.hash !== current.hash || live.revision !== revision) throw changed();
           await requireLinkedinClientApproval(tx, orgId, itemId);
@@ -130,7 +142,7 @@ export class LinkedinDocumentDeliveryRepository {
             brandId: item.brandId,
             title: current.documentTitle,
             body: current.caption,
-            channelIds: [page.id],
+            channelIds: [pageId],
           });
           const [target] = await tx
             .select({ id: adaptations.id })
@@ -139,26 +151,24 @@ export class LinkedinDocumentDeliveryRepository {
               and(
                 eq(adaptations.orgId, orgId),
                 eq(adaptations.contentItemId, deliveryItemId),
-                eq(adaptations.channelId, page.id),
+                eq(adaptations.channelId, pageId),
               ),
             );
           if (!target) throw notFound("adaptation_not_found", "Missing LinkedIn destination");
-          await tx
-            .insert(deliveries)
-            .values({
-              orgId,
-              brandId: item.brandId,
-              sourceItemId: itemId,
-              revision,
-              deliveryItemId,
-              adaptationId: target.id,
-              pageUrn: current.pageUrn,
-              pageName: page.name,
-              title: current.documentTitle,
-              caption: current.caption,
-              sha256,
-              pdf,
-            });
+          await tx.insert(deliveries).values({
+            orgId,
+            brandId: item.brandId,
+            sourceItemId: itemId,
+            revision,
+            deliveryItemId,
+            adaptationId: target.id,
+            pageUrn: current.pageUrn,
+            pageName: current.pageName,
+            title: current.documentTitle,
+            caption: current.caption,
+            sha256,
+            pdf,
+          });
           await this.content.approveInTransaction(orgId, tx, deliveryItemId, null);
           return { deliveryItemId };
         },
@@ -167,18 +177,5 @@ export class LinkedinDocumentDeliveryRepository {
       if (cause instanceof AlreadyQueued) return { deliveryItemId: cause.deliveryItemId };
       throw cause;
     });
-  }
-  private async sourceBrand(
-    orgId: string,
-    itemId: string,
-    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  ) {
-    const d = schema.linkedinDocuments;
-    const [doc] = await tx
-      .select({ brandId: d.brandId })
-      .from(d)
-      .where(and(eq(d.orgId, orgId), eq(d.contentItemId, itemId), eq(d.reviewed, true)));
-    if (!doc) throw changed();
-    return doc.brandId;
   }
 }

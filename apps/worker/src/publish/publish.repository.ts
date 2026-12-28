@@ -39,6 +39,7 @@ export type LoadedAdaptation = {
   connectionTarget: string | null;
   hasInlineImages?: boolean;
   linkedinDelivery?: {
+    adaptationId: string;
     orgId: string;
     brandId: string;
     title: string;
@@ -615,6 +616,7 @@ export class PublishRepository {
         channelBrandId: schema.channels.brandId,
         connectionTarget: schema.channels.connectionTarget,
         linkedinDelivery: {
+          adaptationId: schema.linkedinDocumentDeliveries.adaptationId,
           orgId: schema.linkedinDocumentDeliveries.orgId,
           brandId: schema.linkedinDocumentDeliveries.brandId,
           title: schema.linkedinDocumentDeliveries.title,
@@ -647,7 +649,6 @@ export class PublishRepository {
         schema.linkedinDocumentDeliveries,
         and(
           eq(schema.linkedinDocumentDeliveries.orgId, orgId),
-          eq(schema.linkedinDocumentDeliveries.adaptationId, schema.adaptations.id),
           eq(schema.linkedinDocumentDeliveries.deliveryItemId, schema.contentItems.id),
         ),
       )

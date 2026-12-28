@@ -1582,7 +1582,9 @@ export class ContentRepository {
         } | null>`(select json_build_object(
             'revision', d.revision, 'title', d.document_title, 'pageName', d.page_name)
           from linkedin_documents d where d.org_id = content_items.org_id
-            and d.content_item_id = content_items.id and content_items.status <> 'archived')`,
+            and d.content_item_id = content_items.id and content_items.status <> 'archived'
+            and not exists (select 1 from linkedin_document_deliveries sent
+              where sent.org_id=d.org_id and sent.source_item_id=d.content_item_id and sent.revision=d.revision))`,
         reviewStories: sql<boolean>`exists(select 1 from client_review_links r
           where r.org_id = content_items.org_id and r.content_item_id = content_items.id
             and not r.linkedin_document and r.revoked_at is null and r.story_review is not null)`,
@@ -2405,6 +2407,7 @@ export class ContentRepository {
   }> {
     const rows = await tx
       .select({
+        lockedDocument: sql<boolean>`exists (select 1 from linkedin_document_deliveries where delivery_item_id = ${id} and org_id = ${orgId})`,
         title: schema.contentItems.title,
         status: schema.contentItems.status,
         body: schema.contentItems.body,
@@ -2419,6 +2422,11 @@ export class ContentRepository {
       .for("update");
     const item = rows[0];
     if (!item) throw notFound("content_not_found", "Content item not found");
+    if (item.lockedDocument)
+      throw conflict(
+        "linkedin_delivery_locked",
+        "Edit the original LinkedIn document to publish a new version",
+      );
     const pinned = pinnedItemRefusal(item.status);
     if (pinned) throw pinned;
     // Keep the reviewed text stable while a confirmed Telegram photo is live

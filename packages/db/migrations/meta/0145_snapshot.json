@@ -11926,21 +11926,6 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "linkedin_document_deliveries_adaptation_fk": {
-          "name": "linkedin_document_deliveries_adaptation_fk",
-          "tableFrom": "linkedin_document_deliveries",
-          "tableTo": "adaptations",
-          "columnsFrom": [
-            "adaptation_id",
-            "delivery_item_id"
-          ],
-          "columnsTo": [
-            "id",
-            "content_item_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},

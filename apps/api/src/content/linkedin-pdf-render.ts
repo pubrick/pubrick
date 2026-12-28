@@ -8,6 +8,7 @@ import {
 } from "@pubrick/shared";
 import { escape as escapeMarkup } from "html-escaper";
 import { jsPDF } from "jspdf";
+import pLimit from "p-limit";
 import sharp, { type OverlayOptions, type Sharp } from "sharp";
 import { z } from "zod";
 import { IMAGE_MAX_UPLOAD_BYTES, mediaPath } from "../media/media.repository";
@@ -108,7 +109,15 @@ async function copy(text: string, top: number) {
 }
 
 /** Render the same JPEG for author review, guest review and PDF assembly. */
-export async function renderLinkedinSlide(
+// A ten-page guest view can arrive as a single burst. Bound decoded
+// image memory across guest previews, editor previews and final rendering.
+const slidesInFlight = pLimit(4);
+export async function renderLinkedinSlide(...args: Parameters<typeof renderPage>) {
+  if (slidesInFlight.pendingCount >= 32) throw new Error("Too many pending slides");
+  return slidesInFlight(() => renderPage(...args));
+}
+
+async function renderPage(
   slide: Pick<InstagramCarouselSlide, "text" | "mediaId">,
   position: number,
   total: number,

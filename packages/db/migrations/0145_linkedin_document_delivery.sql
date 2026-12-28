@@ -17,5 +17,4 @@ CREATE TABLE "linkedin_document_deliveries" (
 	CONSTRAINT "linkedin_document_deliveries_pdf_check" CHECK (length(trim("linkedin_document_deliveries"."title")) between 1 and 58 and length(trim("linkedin_document_deliveries"."caption")) between 1 and 2200 and "linkedin_document_deliveries"."sha256" ~ '^[0-9a-f]{64}$' and octet_length("linkedin_document_deliveries"."pdf") between 1 and 25000000)
 );
 --> statement-breakpoint
-ALTER TABLE "linkedin_document_deliveries" ADD CONSTRAINT "linkedin_document_deliveries_item_fk" FOREIGN KEY ("org_id","brand_id","delivery_item_id") REFERENCES "public"."content_items"("org_id","brand_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "linkedin_document_deliveries" ADD CONSTRAINT "linkedin_document_deliveries_adaptation_fk" FOREIGN KEY ("adaptation_id","delivery_item_id") REFERENCES "public"."adaptations"("id","content_item_id") ON DELETE cascade ON UPDATE no action;
+ALTER TABLE "linkedin_document_deliveries" ADD CONSTRAINT "linkedin_document_deliveries_item_fk" FOREIGN KEY ("org_id","brand_id","delivery_item_id") REFERENCES "public"."content_items"("org_id","brand_id","id") ON DELETE cascade ON UPDATE no action;

@@ -213,6 +213,24 @@ export class ClientReviewWeekRepository {
                 "linkedin_document_changed",
                 "Reload and complete this LinkedIn document before sharing",
               );
+            // The source lock also serializes enqueue. A new review can only
+            // control a future delivery, never recall a job already handed off.
+            const d = schema.linkedinDocumentDeliveries;
+            const [sent] = await tx
+              .select({ id: d.deliveryItemId })
+              .from(d)
+              .where(
+                and(
+                  eq(d.orgId, orgId),
+                  eq(d.sourceItemId, snapshot.itemId),
+                  eq(d.revision, document.revision),
+                ),
+              );
+            if (sent)
+              throw conflict(
+                "linkedin_delivery_locked",
+                "Create a new document revision before requesting another review",
+              );
           } else requireInstagram(snapshot, item.stories);
           if (previous) {
             if (await matchesReview(tx, snapshot, previous))

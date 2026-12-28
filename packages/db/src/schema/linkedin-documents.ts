@@ -12,7 +12,7 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { adaptations, contentItems } from "./content-items.js";
+import { contentItems } from "./content-items.js";
 import { mediaAssets } from "./media.js";
 
 // A working copy for manual export or a separate native delivery. Editing it never changes the reviewed post.
@@ -95,6 +95,8 @@ export const linkedinDocumentDeliveries = pgTable(
     sourceItemId: uuid("source_item_id").notNull(),
     revision: integer("revision").notNull(),
     deliveryItemId: uuid("delivery_item_id").notNull(),
+    // Historical identity, like a receipt. Channel deletion removes adaptations
+    // but must not remove this PDF or free its source revision for a second send.
     adaptationId: uuid("adaptation_id").primaryKey(),
     pageUrn: text("page_urn").notNull(),
     pageName: text("page_name").notNull(),
@@ -110,11 +112,6 @@ export const linkedinDocumentDeliveries = pgTable(
       name: "linkedin_document_deliveries_item_fk",
       columns: [t.orgId, t.brandId, t.deliveryItemId],
       foreignColumns: [contentItems.orgId, contentItems.brandId, contentItems.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "linkedin_document_deliveries_adaptation_fk",
-      columns: [t.adaptationId, t.deliveryItemId],
-      foreignColumns: [adaptations.id, adaptations.contentItemId],
     }).onDelete("cascade"),
     check(
       "linkedin_document_deliveries_identity_check",

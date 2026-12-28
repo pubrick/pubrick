@@ -581,6 +581,7 @@ export class PublishService {
       if (
         document &&
         (adaptation.platform !== "linkedin" ||
+          document.adaptationId !== job.adaptationId ||
           document.orgId !== job.orgId ||
           document.brandId !== adaptation.itemBrandId ||
           document.brandId !== adaptation.channelBrandId ||

@@ -109,7 +109,7 @@ describe("LinkedIn managed credential send admission", () => {
     );
     expect(create).toHaveBeenCalledOnce();
   });
-  it.each(["ready", "corrupt", "other page", "edited caption"])(
+  it.each(["ready", "corrupt", "other page", "other adaptation", "edited caption"])(
     "gates the immutable document before sending: %s",
     async (scenario) => {
       const authorUrn = "urn:li:organization:42";
@@ -118,6 +118,7 @@ describe("LinkedIn managed credential send admission", () => {
       const pdf = Buffer.from("%PDF-1.3 fixture");
       const sha256 = createHash("sha256").update(pdf).digest("hex");
       adaptation.linkedinDelivery = {
+        adaptationId: scenario === "other adaptation" ? "another" : job.adaptationId,
         pageUrn: scenario === "other page" ? "urn:li:organization:24" : authorUrn,
         caption: scenario === "edited caption" ? "Different" : (adaptation.body ?? ""),
         title: "Title",

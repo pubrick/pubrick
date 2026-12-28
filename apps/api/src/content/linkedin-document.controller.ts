@@ -62,7 +62,7 @@ export class LinkedinDocumentController {
     @Param("id", ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(linkedinDocumentReviewSchema)) data: { expectedRevision: number },
   ) {
-    return this.documents.checkRevision(orgId, id, data.expectedRevision, "review");
+    return this.delivery.review(orgId, id, data.expectedRevision);
   }
 
   @Post("export")
@@ -87,6 +87,19 @@ export class LinkedinDocumentController {
     const jpeg = await this.delivery.preview(orgId, itemId, revision, position);
     response.set("Cache-Control", "private, no-store").type("image/jpeg").send(jpeg);
   }
+  @Get("receipt")
+  async receipt(
+    @OrgId() orgId: string,
+    @Param("id", ParseUUIDPipe) itemId: string,
+    @Res() response: Response,
+  ) {
+    const pdf = await this.delivery.receipt(orgId, itemId);
+    response
+      .set("Cache-Control", "private, no-store")
+      .attachment(`linkedin-${itemId}.pdf`)
+      .send(pdf);
+  }
+
   @Post("pdf")
   @HttpCode(200)
   @EditorialCapability("author")
