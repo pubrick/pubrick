@@ -79,10 +79,11 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     const { client, orgId, brandId, itemId } = await studio();
     const path = `/api/content/${itemId}/linkedin-document`;
     const pageUrn = "urn:li:organization:4321";
-    await db.insert(schema.channels).values({
+    const pageId = randomUUID();
+    const page = {
       orgId,
       brandId,
-      platform: "linkedin",
+      platform: "linkedin" as const,
       name: "Studio",
       connectionTarget: pageUrn,
       connectionAccount: "Studio",
@@ -90,7 +91,13 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
       credentialsEncrypted: "fixture",
       healthOk: true,
       healthCheckedAt: new Date(),
-    });
+    };
+    const other = await studio();
+    const otherPageId = randomUUID();
+    await db.insert(schema.channels).values([
+      { ...page, id: pageId },
+      { ...page, id: otherPageId, orgId: other.orgId, brandId: other.brandId },
+    ]);
     const version = {
       documentTitle: "A collection",
       pageUrn,
@@ -170,7 +177,13 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
       .delete(schema.channels)
       .where(eq(schema.channels.connectionTarget, pageUrn))
       .returning({ id: schema.channels.id });
-    expect(removed).toHaveLength(1);
+    expect(removed).toEqual([{ id: pageId }]);
+    expect(
+      await db
+        .select({ id: schema.channels.id })
+        .from(schema.channels)
+        .where(eq(schema.channels.id, otherPageId)),
+    ).toEqual([{ id: otherPageId }]);
     const receipt = await client
       .get(`/api/content/${delivery}/linkedin-document/receipt`)
       .expect(200);
