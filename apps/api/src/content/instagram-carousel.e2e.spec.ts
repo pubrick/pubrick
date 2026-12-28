@@ -175,7 +175,7 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     // Deleting a Page cascades its adaptations but preserves the immutable receipt.
     const removed = await db
       .delete(schema.channels)
-      .where(eq(schema.channels.connectionTarget, pageUrn))
+      .where(eq(schema.channels.id, pageId))
       .returning({ id: schema.channels.id });
     expect(removed).toEqual([{ id: pageId }]);
     expect(
