@@ -19,6 +19,14 @@ transaction repeats authorization and the channel and publication checks,
 locks the current lease, then writes the conversation, messages and activity.
 A changed account generation, credential or receipt invalidates the response.
 
+Saving an Inbox topic checks the session and takes the brand key-share
+lock before locking the conversation for update and the message for share.
+An existing link is read for share and returned without locking the topic.
+Otherwise the transaction inserts a new topic, then the link. The two
+composite foreign keys reference the already locked message and the new
+topic. Deleting either parent cascades to the link only. No provider request
+or lock on a publication, channel or existing topic is needed.
+
 An Instagram action checks the actor and saved target before reading the
 live comment. Dispatch repeats authorization, takes shared locks on the
 channel and publication, claims the same publication lease as collection,

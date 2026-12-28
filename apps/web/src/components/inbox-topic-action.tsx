@@ -35,7 +35,12 @@ export function InboxTopicAction({ brandId, path, message, busy, onNavigate }: P
   const [title, setTitle] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<InboxTopicResult | null>(null);
+  // A fresh Inbox read supersedes this local confirmation even if the body did not change.
+  const [confirmation, setConfirmation] = useState<{
+    message: InboxMessageDto;
+    result: InboxTopicResult;
+  } | null>(null);
+  const saved = confirmation?.message === message ? confirmation.result : null;
   const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (saved) link.current?.focus();
@@ -80,7 +85,7 @@ export function InboxTopicAction({ brandId, path, message, busy, onNavigate }: P
         method: "POST",
         body: JSON.stringify(input.data),
       });
-      setSaved(result);
+      setConfirmation({ message, result });
       setTitle(null);
     } catch (cause) {
       setError(errorMessage(cause, t("topicRetry"), te));
