@@ -10,6 +10,7 @@ import {
   type InboxReplyDto,
   type InboxReplyInput,
   type InboxSenderPreviewDto,
+  isOrganizationManager,
 } from "@pubrick/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,12 +25,49 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
+import { authClient } from "@/lib/auth-client";
 import { isLinkableUrl } from "@/lib/external-url";
 
 const unique = <T extends { id: string }>(rows: T[]) => [
   ...new Map(rows.map((row) => [row.id, row])).values(),
 ];
 const write = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+
+function InstagramAccess({
+  brandId,
+  hint,
+}: {
+  brandId: string;
+  hint?: "instagramHint" | "instagramSetup";
+}) {
+  const { data: session } = authClient.useSession();
+  const { data: organization } = authClient.useActiveOrganization();
+  const locale = useLocale();
+  const t = useTranslations("Inbox");
+  const userId = session?.user.id;
+  const canReconnect =
+    userId &&
+    organization?.members?.some(
+      (member) =>
+        (member.userId === userId || member.user?.id === userId) &&
+        isOrganizationManager(member.role),
+    );
+  if (!canReconnect)
+    return hint === "instagramHint" ? null : (
+      <span className="text-sm text-fg-secondary">{t("instagramManager")}</span>
+    );
+  return (
+    <span className="text-sm text-fg-secondary">
+      {hint && <>{t(hint)} </>}
+      <Link
+        className="inline-flex min-h-11 items-center text-accent underline"
+        href={`/${locale}/brands/${brandId}#channels`}
+      >
+        {t("instagramSettings")}
+      </Link>
+    </span>
+  );
+}
 
 export function InboxList({ brandId }: { brandId: string }) {
   const t = useTranslations("Inbox");
@@ -124,12 +162,9 @@ export function InboxList({ brandId }: { brandId: string }) {
           {t("settings")}
         </Link>
       </p>
-      <p className="text-sm text-fg-secondary">
-        {t("instagramHint")}{" "}
-        <Link className="text-accent underline" href={`/${locale}/brands/${brandId}#channels`}>
-          {t("instagramSettings")}
-        </Link>
-      </p>
+      <div>
+        <InstagramAccess brandId={brandId} hint="instagramHint" />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
           value={filter}
@@ -229,12 +264,7 @@ export function InboxList({ brandId }: { brandId: string }) {
                       </span>
                     </span>
                     {post.canCollect === false ? (
-                      <Link
-                        className="inline-flex min-h-11 items-center text-accent underline"
-                        href={`/${locale}/brands/${brandId}#channels`}
-                      >
-                        {t("instagramSettings")}
-                      </Link>
+                      <InstagramAccess brandId={brandId} />
                     ) : (
                       <Button
                         className="min-h-11"
@@ -517,15 +547,9 @@ export function InboxConversation({
             </StatusBadge>
           </div>
           {instagram && !detail.canCollect && detail.publicationAvailable && (
-            <p className="text-sm text-fg-secondary">
-              {t("instagramSetup")}{" "}
-              <Link
-                className="text-accent underline"
-                href={`/${locale}/brands/${brandId}#channels`}
-              >
-                {t("instagramSettings")}
-              </Link>
-            </p>
+            <div>
+              <InstagramAccess brandId={brandId} hint="instagramSetup" />
+            </div>
           )}
           {isLinkableUrl(detail.conversation.postUrl) && (
             <a

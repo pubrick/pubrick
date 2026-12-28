@@ -580,7 +580,10 @@ export class InboxRepository {
           current.mediaId === row.instagramMediaId &&
           current.target === row.instagramTarget;
         return {
-          conversation: conversationDto(row),
+          conversation: {
+            ...conversationDto(row),
+            hasOlder: row.hasOlder && available && current?.generation === row.instagramGeneration,
+          },
           messages: await this.instagramMessages(tx, orgId, brandId, row),
           replies: [],
           applicationConfigured: Boolean(metaApplications.instagram_native),

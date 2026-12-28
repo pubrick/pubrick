@@ -1090,7 +1090,7 @@ export const WORKSPACE_EXPORT_OMISSIONS = {
   metaAuthorizationRequests: "One-use actor-bound OAuth state and encrypted Page choices",
   metaPublicationStages: "Internal publication authority, immutable media hashes and stage leases",
   inboxSenderPreviews: "One-use session and Telegram account generation proofs",
-  inboxCollectionClaims: "Short-lived bounded Telegram read leases",
+  inboxCollectionClaims: "Short-lived Inbox collection leases",
   linkedinAuthorizationRequests: "Short-lived OAuth state and encrypted authorization nonce",
   telegramBotIdentities: "Global inbound bot ownership and remote mutation quarantine",
   telegramRemoteAttempts: "Immutable physical webhook mutation evidence",

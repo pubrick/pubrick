@@ -3720,7 +3720,8 @@
     "collectComments": "Carregar comentários",
     "instagramHint": "O acesso aos comentários é opcional e pode ser ativado em Canais.",
     "markCommentsRead": "Marcar comentários como lidos",
-    "noComments": "Nenhum comentário de texto coletado ainda."
+    "noComments": "Nenhum comentário de texto coletado ainda.",
+    "instagramManager": "Peça ao proprietário ou administrador para ativar o acesso aos comentários do Instagram."
   },
   "MetaConnections": {
     "insights": "Permissões do Instagram",

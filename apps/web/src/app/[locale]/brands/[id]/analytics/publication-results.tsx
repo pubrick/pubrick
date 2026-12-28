@@ -497,13 +497,17 @@ export function PublicationResults({
                           >
                             {inbox("collectComments")}
                           </Button>
-                        ) : (
+                        ) : canReconnect ? (
                           <Link
                             className="inline-flex min-h-11 items-center text-accent underline"
                             href={`/${locale}/brands/${brandId}#channels`}
                           >
                             {inbox("instagramSettings")}
                           </Link>
+                        ) : (
+                          <span className="text-sm text-fg-secondary">
+                            {inbox("instagramManager")}
+                          </span>
                         ))}
                       {!post.archived && post.sourceId && (
                         <Link

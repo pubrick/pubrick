@@ -3720,7 +3720,8 @@
     "collectComments": "Collect comments",
     "instagramHint": "Comment access is optional and can be enabled in Channels.",
     "markCommentsRead": "Mark comments as read",
-    "noComments": "No text comments collected yet."
+    "noComments": "No text comments collected yet.",
+    "instagramManager": "Ask an owner or admin to enable Instagram comment access."
   },
   "MetaConnections": {
     "insights": "Instagram permissions",
