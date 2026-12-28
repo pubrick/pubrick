@@ -415,6 +415,11 @@ describe("supported conversation inbox UX", () => {
     );
     render(<InboxConversation brandId={brand} conversationId={conversation} />);
     await screen.findByText("Saved publication");
+    const jump = screen.getByRole("link", { name: "Go to pending reply" });
+    const receipts = screen.getByRole("region", { name: en.Inbox.receipts });
+    expect(jump).toHaveAttribute("href", "#reply-receipts");
+    expect(receipts).toHaveAttribute("id", "reply-receipts");
+    expect(receipts).toHaveTextContent("Original uncertain reply");
     const user = userEvent.setup();
     expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: en.Inbox.settle }));

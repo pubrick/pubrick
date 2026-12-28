@@ -795,6 +795,19 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
     expect(
       (await owner.get(`${base()}?filter=pending&platform=instagram_native`).expect(200)).body.rows,
     ).toEqual([]);
+    // Keep an older unsettled receipt visible even when the most recent 50 are settled.
+    await db.execute(sql`insert into inbox_replies
+      (org_id,brand_id,conversation_id,message_id,actor_id,operation_key,sender_preview_id,
+       message_revision,target_body,target_provider_message_id,message_fingerprint,body,sender_label,
+       account_id,account_generation,status,created_at,finished_at)
+      select org_id,brand_id,conversation_id,message_id,actor_id,gen_random_uuid(),gen_random_uuid(),
+        message_revision,target_body,target_provider_message_id,message_fingerprint,body,sender_label,
+        account_id,account_generation,'failed',now()+interval '1 second',now()+interval '1 second'
+      from inbox_replies cross join generate_series(1,50) where id=${unknown.id}`);
+    const detail = inboxDetailDtoSchema.parse((await owner.get(f.path).expect(200)).body);
+    expect(detail.replies).toHaveLength(50);
+    expect(detail.replies[0]?.id).toBe(unknown.id);
+    expect(detail.blockedReply).toBe(true);
     expect(unknown.status).toBe("unknown");
     await owner
       .post(`${f.path}/replies`)

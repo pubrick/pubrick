@@ -10,6 +10,7 @@ import {
   publicationResultsPageSchema,
 } from "@pubrick/shared";
 import { eq, sql } from "drizzle-orm";
+import pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -635,9 +636,25 @@ describe.skipIf(!url)("publication result cohorts", () => {
     expect(await list("pending", "telegram")).toEqual([]);
     const normal = inboxDetailDtoSchema.parse((await owner.agent.get(url).expect(200)).body);
     expect(normal.messages.rows[0]?.body).toBe("Clay 41");
-    const pending = inboxDetailDtoSchema.parse(
-      (await owner.agent.get(url).query({ view: "pending" }).expect(200)).body,
-    );
+    // READ COMMITTED gives each statement its own snapshot. A separate receipt read
+    // could see a completed send while the message still has its earlier visibility.
+    const statements = vi.spyOn(pg.Client.prototype, "query");
+    const result = await (async () => {
+      try {
+        const response = await owner.agent.get(url).query({ view: "pending" }).expect(200);
+        const reads = statements.mock.calls
+          .map(([query]) =>
+            typeof query === "string" ? query : ((query as { text?: string }).text ?? ""),
+          )
+          .filter((text) => /inbox_messages|inbox_instagram_actions/.test(text));
+        expect(reads).toHaveLength(1);
+        expect(reads[0]).toContain("inbox_instagram_actions");
+        return response;
+      } finally {
+        statements.mockRestore();
+      }
+    })();
+    const pending = inboxDetailDtoSchema.parse(result.body);
     expect(pending.messages.rows).toHaveLength(20);
     expect(pending.messages.rows[0]?.body).toBe("Clay 20");
     expect(pending.messages.rows.every((m) => m.instagramAction?.status === "unknown")).toBe(true);
