@@ -14,6 +14,7 @@ export const publicationMetrics = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     status: text("status", { enum: ["refreshing", "available", "unavailable", "error"] }).notNull(),
+    impressions: integer("impressions"),
     views: integer("views"),
     likes: integer("likes"),
     comments: integer("comments"),
@@ -28,7 +29,7 @@ export const publicationMetrics = pgTable(
     ),
     check(
       "publication_metrics_counts_check",
-      sql`(${t.views} is null or ${t.views} >= 0) and (${t.likes} is null or ${t.likes} >= 0) and (${t.comments} is null or ${t.comments} >= 0) and (${t.shares} is null or ${t.shares} >= 0)`,
+      sql`(${t.impressions} is null or ${t.impressions} >= 0) and (${t.views} is null or ${t.views} >= 0) and (${t.likes} is null or ${t.likes} >= 0) and (${t.comments} is null or ${t.comments} >= 0) and (${t.shares} is null or ${t.shares} >= 0)`,
     ),
   ],
 );

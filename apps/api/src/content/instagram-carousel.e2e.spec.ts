@@ -74,6 +74,80 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     if (!asset) throw new Error("Missing fixture asset");
     return asset.id;
   }
+  it("queues one immutable PDF for an approved Page version without re-sending Instagram", async () => {
+    const { client, orgId, brandId, itemId } = await studio();
+    const path = `/api/content/${itemId}/linkedin-document`;
+    const pageUrn = "urn:li:organization:4321";
+    await db
+      .insert(schema.channels)
+      .values({
+        orgId,
+        brandId,
+        platform: "linkedin",
+        name: "Studio",
+        connectionTarget: pageUrn,
+        connectionAccount: "Studio",
+        connectionExpiresAt: new Date(Date.now() + 3600000),
+        credentialsEncrypted: "fixture",
+        healthOk: true,
+        healthCheckedAt: new Date(),
+      });
+    const version = {
+      documentTitle: "A collection",
+      pageUrn,
+      slides: slides(),
+      caption: "Craft",
+      expectedRevision: 0,
+    };
+    await client.put(path).send(version).expect(200);
+    await db
+      .update(schema.contentItems)
+      .set({ status: "approved" })
+      .where(eq(schema.contentItems.id, itemId));
+    const action = (name: string, revision = 1) =>
+      client.post(`${path}/${name}`).send({ expectedRevision: revision });
+    await action("publish").expect(409);
+    await action("review").expect(200);
+    await action("publish", 2).expect(409);
+    const preview = await action("pdf")
+      .expect(200)
+      .expect("Content-Type", /application\/pdf/);
+    const jobs = await Promise.all([action("publish"), action("publish")]);
+    expect(jobs.map((x) => x.status)).toEqual([200, 200]);
+    const delivery = jobs[0]?.body.deliveryItemId;
+    expect(delivery).toBeTruthy();
+    expect(delivery).not.toBe(itemId);
+    expect(jobs[1]?.body.deliveryItemId).toBe(delivery);
+    const rows = await db
+      .select({
+        id: schema.linkedinDocumentDeliveries.deliveryItemId,
+        bytes: schema.linkedinDocumentDeliveries.pdf,
+        revision: schema.linkedinDocumentDeliveries.revision,
+      })
+      .from(schema.linkedinDocumentDeliveries)
+      .where(eq(schema.linkedinDocumentDeliveries.orgId, orgId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(delivery);
+    expect(rows[0]?.bytes.slice(0, 5).toString()).toBe("%PDF-");
+    expect(rows[0]?.bytes.equals(preview.body)).toBe(true);
+    expect((await client.get(path).expect(200)).body.deliveryItemId).toBe(delivery);
+    const delivered = (await client.get(`/api/content/${delivery}`).expect(200)).body;
+    expect(delivered).toMatchObject({
+      status: "approved",
+      body: "Craft",
+      adaptations: [{ status: "queued" }],
+      linkedinDelivery: { sourceItemId: itemId, revision: 1 },
+    });
+    expect(delivered.adaptations).toHaveLength(1);
+    expect((await client.get(`/api/content/${itemId}`)).body.status).toBe("approved");
+    await client
+      .put(path)
+      .send({ ...version, caption: "Changed", expectedRevision: 1 })
+      .expect(200);
+    expect((await client.get(path)).body.deliveryItemId).toBeFalsy();
+    await action("publish", 2).expect(409);
+    await action("publish").expect(409);
+  });
   it("reviews a separate PDF revision, checks the company and leaves Instagram approved", async () => {
     const { client, uri, orgId, brandId, itemId, userId } = await studio();
     const pdf = `/api/content/${itemId}/linkedin-document`;

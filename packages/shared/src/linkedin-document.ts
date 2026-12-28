@@ -20,6 +20,7 @@ export const linkedinDocumentSchema = instagramCarouselSchema.extend({
   ...documentFields,
   pageName: z.string().nullable(),
   reviewed: z.boolean(),
+  deliveryItemId: z.uuid().optional(),
 });
 export const linkedinDocumentReviewSchema = z.strictObject({
   expectedRevision: z.int().positive(),

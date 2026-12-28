@@ -60,6 +60,7 @@ export const channels = pgTable(
     platform: text("platform", { enum: PLATFORM_IDS }).notNull(),
     name: text("name").notNull(),
     /** Explicit per-channel opt-in. Native Instagram also requires a separate Insights grant. */
+    linkedinInsightsEnabled: boolean("linkedin_insights_enabled").default(false).notNull(),
     metricsAutoRefresh: boolean("metrics_auto_refresh").default(false).notNull(),
     postingTimezone: text("posting_timezone"),
     postingSlots: jsonb("posting_slots").$type<PostingSlot[]>().default([]).notNull(),
@@ -150,8 +151,12 @@ export const channels = pgTable(
       sql`${t.platform} in ('dzen', 'linkedin', 'threads', 'instagram_native', 'facebook_page') or ((${t.platform} in (${enumSqlLiterals(MANUAL_PLATFORM_IDS.filter((platform) => platform !== "dzen"))})) = (${t.credentialsEncrypted} is null))`,
     ),
     check(
+      "channels_linkedin_insights_check",
+      sql`not ${t.linkedinInsightsEnabled} or (${t.platform} = 'linkedin' and ${t.connectionTarget} is not null and ${t.connectionTarget} like 'urn:li:organization:%')`,
+    ),
+    check(
       "channels_metrics_auto_refresh_platform_check",
-      sql`not ${t.metricsAutoRefresh} or ${t.platform} in ('vk', 'instagram_native')`,
+      sql`not ${t.metricsAutoRefresh} or ${t.platform} in ('vk', 'instagram_native') or ${t.linkedinInsightsEnabled}`,
     ),
   ],
 );

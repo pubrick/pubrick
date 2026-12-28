@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { linkedinPublisher, type PublisherOptions } from "@pubrick/integrations";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedAdaptation } from "./publish.repository";
@@ -65,7 +66,7 @@ function fixture(current: boolean, saved = credentials, destination = saved.auth
     "https://api.telegram.org",
     0,
   );
-  return { repo, service, create, publish };
+  return { repo, service, create, publish, adaptation };
 }
 beforeEach(() => vi.restoreAllMocks());
 describe("LinkedIn managed credential send admission", () => {
@@ -108,6 +109,37 @@ describe("LinkedIn managed credential send admission", () => {
     );
     expect(create).toHaveBeenCalledOnce();
   });
+  it.each(["ready", "corrupt", "other page", "edited caption"])(
+    "gates the immutable document before sending: %s",
+    async (scenario) => {
+      const authorUrn = "urn:li:organization:42";
+      const page = { ...credentials, authorUrn, memberUrn: credentials.authorUrn };
+      const { repo, service, publish, adaptation } = fixture(true, page);
+      const pdf = Buffer.from("%PDF-1.3 fixture");
+      const sha256 = createHash("sha256").update(pdf).digest("hex");
+      adaptation.linkedinDelivery = {
+        pageUrn: scenario === "other page" ? "urn:li:organization:24" : authorUrn,
+        caption: scenario === "edited caption" ? "Different" : (adaptation.body ?? ""),
+        title: "Title",
+        brandId: "brand",
+        orgId: job.orgId,
+        sha256,
+        pdf: scenario === "corrupt" ? Buffer.from("other") : pdf,
+      };
+      await service.handle(job);
+      if (scenario === "ready") {
+        expect(publish).toHaveBeenCalledWith(
+          page,
+          expect.anything(),
+          expect.objectContaining({ linkedinDocument: { title: "Title", bytes: pdf } }),
+        );
+        expect(repo.markPublished).toHaveBeenCalledOnce();
+      } else {
+        expect(publish).not.toHaveBeenCalled();
+        expect(repo.markFailed).toHaveBeenCalledOnce();
+      }
+    },
+  );
   it("blocks personal credentials on a Page delivery before provider access", async () => {
     const { repo, service, publish } = fixture(true, credentials, "urn:li:organization:1234");
     await service.handle(job);

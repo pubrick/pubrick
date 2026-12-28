@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { BillingTransaction } from "./billing-entitlement.js";
+import { linkedinDocumentDeliveries } from "./schema/linkedin-documents.js";
 import { mediaAssets } from "./schema/media.js";
 import { mediaCleanupWork } from "./schema/media-cleanup.js";
 
@@ -34,7 +35,7 @@ export async function readTenantMediaStorageUsage(
       AND live.org_id = ${mediaCleanupWork.orgId} AND live.kind = ${mediaCleanupWork.kind})`;
   const [row] = await tx
     .select({
-      occupied: sql<string>`coalesce(sum(${mediaAssets.byteSize}),0)::text`,
+      occupied: sql<string>`(coalesce(sum(${mediaAssets.byteSize}),0) + (select coalesce(sum(octet_length(${linkedinDocumentDeliveries.pdf})),0) from ${linkedinDocumentDeliveries} where ${linkedinDocumentDeliveries.orgId}=${orgId}))::text`,
       retained: sql<string>`(SELECT coalesce(sum(${mediaCleanupWork.byteSize}),0)::text FROM ${mediaCleanupWork} WHERE ${retained})`,
       unknown: sql<string>`(count(*) FILTER (WHERE ${mediaAssets.byteSize} <= 0) + (SELECT count(*) FROM ${mediaCleanupWork} WHERE ${retained} AND ${mediaCleanupWork.byteSize} IS NULL))::text`,
     })

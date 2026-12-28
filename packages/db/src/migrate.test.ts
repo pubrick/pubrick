@@ -424,6 +424,8 @@ const NON_ENUM_CHECKS = [
   "linkedin_documents_caption_check",
   "linkedin_document_slides_position_check",
   "linkedin_document_slides_text_check",
+  "linkedin_document_deliveries_identity_check",
+  "linkedin_document_deliveries_pdf_check",
   "linkedin_documents_title_check",
   "linkedin_documents_page_check",
   "linkedin_authorization_page_check",
@@ -643,7 +645,8 @@ const NON_ENUM_CHECKS = [
   // 0022's: only the manual VC.ru channel may omit encrypted credentials.
   // The API e2e suite proves both accepted and refused channel shapes.
   "channels_credentials_mode_check",
-  // Automatic metrics are restricted to VK and native Instagram channels.
+  "client_review_links_linkedin_check",
+  "channels_linkedin_insights_check",
   "channels_metrics_auto_refresh_platform_check",
   // A cached verdict must identify when the platform was checked. A null
   // verdict may still carry the time of an inconclusive attempt for backoff.
@@ -997,7 +1000,10 @@ function expectNoRowRewritten(
           if (table === "brands" && key === "automatic_claim_evidence") {
             return afterRow[key] !== false;
           }
-          if (table === "channels" && key === "metrics_auto_refresh") {
+          if (
+            table === "channels" &&
+            (key === "metrics_auto_refresh" || key === "linkedin_insights_enabled")
+          ) {
             return afterRow[key] !== false;
           }
           // 0130 adds inactive metadata defaults; historical channels keep no

@@ -1801,6 +1801,12 @@ export class ContentRepository {
         .select({
           coverMediaId: schema.contentItems.coverMediaId,
           videoMediaId: schema.contentItems.videoMediaId,
+          linkedinDelivery: sql<{
+            sourceItemId: string;
+            revision: number;
+            pageName: string;
+            title: string;
+          } | null>`(select json_build_object('sourceItemId',d.source_item_id,'revision',d.revision,'pageName',d.page_name,'title',d.title) from linkedin_document_deliveries d where d.org_id=${orgId} and d.delivery_item_id=${schema.contentItems.id})`,
           linkPolicyWebsite: schema.contentItems.linkPolicyWebsite,
           archivedFromStatus: schema.contentItems.archivedFromStatus,
           isSafeToDelete: schema.contentItems.isSafeToDelete,
@@ -1834,6 +1840,7 @@ export class ContentRepository {
     const richBody = validStoredRichBody(cover[0]?.richBody, item.body);
     return {
       ...item,
+      ...(cover[0]?.linkedinDelivery ? { linkedinDelivery: cover[0].linkedinDelivery } : {}),
       coverMediaId: cover[0]?.coverMediaId ?? null,
       videoMediaId: cover[0]?.videoMediaId ?? null,
       linkPolicyWebsite: cover[0]?.linkPolicyWebsite ?? null,
