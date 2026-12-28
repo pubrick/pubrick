@@ -34,6 +34,26 @@ export const WORKSPACE_EXPORT_TABLES = [
     fields: ["orgId", "brandId", "contentItemId", "id", "position", "text", "mediaId"],
   },
   {
+    key: "linkedinDocuments",
+    table: schema.linkedinDocuments,
+    fields: [
+      "orgId",
+      "brandId",
+      "contentItemId",
+      "revision",
+      "caption",
+      "documentTitle",
+      "pageUrn",
+      "pageName",
+      "reviewed",
+    ],
+  },
+  {
+    key: "linkedinDocumentSlides",
+    table: schema.linkedinDocumentSlides,
+    fields: ["orgId", "brandId", "contentItemId", "id", "position", "text", "mediaId"],
+  },
+  {
     key: "inboxReplyEvidence",
     table: schema.inboxReplyEvidence,
     fields: [

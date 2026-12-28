@@ -1,0 +1,83 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { contentItems } from "./content-items.js";
+import { mediaAssets } from "./media.js";
+
+// A working copy for manual export. Editing it never changes the reviewed post.
+export const linkedinDocuments = pgTable(
+  "linkedin_documents",
+  {
+    orgId: text("org_id").notNull(),
+    brandId: uuid("brand_id").notNull(),
+    contentItemId: uuid("content_item_id").primaryKey(),
+    revision: integer("revision").notNull(),
+    documentTitle: text("document_title").notNull(),
+    pageUrn: text("page_urn"),
+    pageName: text("page_name"),
+    reviewed: boolean("reviewed").default(false).notNull(),
+    caption: text("caption").notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "linkedin_documents_item_fk",
+      columns: [t.orgId, t.brandId, t.contentItemId],
+      foreignColumns: [contentItems.orgId, contentItems.brandId, contentItems.id],
+    }).onDelete("cascade"),
+    unique("linkedin_documents_item_brand_key").on(t.orgId, t.brandId, t.contentItemId),
+    check("linkedin_documents_revision_check", sql`${t.revision} > 0`),
+    check("linkedin_documents_title_check", sql`length(trim(${t.documentTitle})) between 1 and 58`),
+    check(
+      "linkedin_documents_page_check",
+      sql`(${t.pageUrn} is null and ${t.pageName} is null) or
+      (${t.pageUrn} is not null and ${t.pageUrn} ~ '^urn:li:organization:[1-9][0-9]{0,30}$' and ${t.pageName} is not null and length(trim(${t.pageName})) between 1 and 300)`,
+    ),
+    check("linkedin_documents_caption_check", sql`length(${t.caption}) <= 2200`),
+  ],
+);
+
+export const linkedinDocumentSlides = pgTable(
+  "linkedin_document_slides",
+  {
+    orgId: text("org_id").notNull(),
+    brandId: uuid("brand_id").notNull(),
+    contentItemId: uuid("content_item_id").notNull(),
+    id: uuid("id").notNull(),
+    position: integer("position").notNull(),
+    text: text("text").notNull(),
+    mediaId: uuid("media_id"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.contentItemId, t.id] }),
+    unique("linkedin_document_slides_position_key").on(t.contentItemId, t.position),
+    foreignKey({
+      name: "linkedin_document_slides_document_fk",
+      columns: [t.orgId, t.brandId, t.contentItemId],
+      foreignColumns: [
+        linkedinDocuments.orgId,
+        linkedinDocuments.brandId,
+        linkedinDocuments.contentItemId,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      // Migration 0143 defers this NO ACTION check until commit: a brand/org
+      // deletion can cascade through media before it reaches content slides.
+      name: "linkedin_document_slides_media_fk",
+      columns: [t.orgId, t.brandId, t.mediaId],
+      foreignColumns: [mediaAssets.orgId, mediaAssets.brandId, mediaAssets.id],
+    }).onDelete("no action"),
+    index("linkedin_document_slides_media_idx").on(t.mediaId),
+    check("linkedin_document_slides_position_check", sql`${t.position} between 0 and 9`),
+    check("linkedin_document_slides_text_check", sql`length(${t.text}) <= 140`),
+  ],
+);

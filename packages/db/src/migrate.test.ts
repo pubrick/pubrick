@@ -420,6 +420,13 @@ const NON_ENUM_CHECKS = [
   "instagram_carousels_caption_check",
   "instagram_carousel_slides_position_check",
   "instagram_carousel_slides_text_check",
+  "linkedin_documents_revision_check",
+  "linkedin_documents_caption_check",
+  "linkedin_document_slides_position_check",
+  "linkedin_document_slides_text_check",
+  "linkedin_documents_title_check",
+  "linkedin_documents_page_check",
+  "linkedin_authorization_page_check",
   // 0134 inbox tables have independent populated direct-SQL bound fixtures.
   "inbox_conversations_revisions_check",
   "inbox_conversations_target_check",
@@ -5331,7 +5338,22 @@ describe.skipIf(!url)("runMigrations", () => {
           [brandId],
         );
         const channelId = created.rows[0]?.id;
-        for (const target of [null, "", "urn:li:organization:42", "urn:li:person:bad/target"])
+        await upgraded.query(
+          "UPDATE channels SET connection_target = 'urn:li:organization:42' WHERE id = $1",
+          [channelId],
+        );
+        await upgraded.query(
+          "UPDATE channels SET connection_target = 'urn:li:person:writer' WHERE id = $1",
+          [channelId],
+        );
+        for (const target of [
+          null,
+          "",
+          "urn:li:organization:0",
+          "urn:li:organization:042",
+          "urn:li:organization:abc",
+          "urn:li:person:bad/target",
+        ])
           expect(
             await refusal(upgraded, "UPDATE channels SET connection_target = $1 WHERE id = $2", [
               target,
@@ -5440,6 +5462,19 @@ describe.skipIf(!url)("runMigrations", () => {
             [stateId],
           ),
         ).toBe(CHECK_VIOLATION);
+        await upgraded.query(
+          "UPDATE linkedin_authorization_requests SET organization_id = '42', expected_target = 'urn:li:organization:42' WHERE id = $1",
+          [stateId],
+        );
+        for (const wrong of [null, "43", "042"]) {
+          expect(
+            await refusal(
+              upgraded,
+              "UPDATE linkedin_authorization_requests SET organization_id = $1 WHERE id = $2",
+              [wrong, stateId],
+            ),
+          ).toBe(CHECK_VIOLATION);
+        }
       } finally {
         await upgraded.end();
       }

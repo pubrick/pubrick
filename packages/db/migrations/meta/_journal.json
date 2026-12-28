@@ -988,6 +988,20 @@
       "when": 1798401549517,
       "tag": "0141_instagram_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1798442058301,
+      "tag": "0142_linkedin_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1798442213263,
+      "tag": "0143_linkedin_documents",
+      "breakpoints": true
     }
   ]
 }
