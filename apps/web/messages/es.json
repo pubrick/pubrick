@@ -1964,7 +1964,9 @@
     "linkedin_delivery_locked": "Esta versión está bloqueada. Para hacer cambios, edita el PDF de LinkedIn en la publicación de origen y aprueba una versión nueva.",
     "visual_series_changed": "La publicación o un formato ha cambiado. Vuelve a abrir la serie para usar la última versión.",
     "inbox_instagram_access": "Vuelve a conectar Instagram con acceso a comentarios en la configuración de la marca.",
-    "inbox_instagram_failed": "Instagram no devolvió los comentarios. Actualiza los más recientes o comprueba la conexión."
+    "inbox_instagram_failed": "Instagram no pudo completar la solicitud. Recarga la conversación y revisa la conexión.",
+    "inbox_instagram_disabled": "Un propietario o administrador puede permitir respuestas y moderación en Canales.",
+    "inbox_instagram_pending": "El resultado sigue sin confirmarse. Recarga la conversación y consulta Instagram antes de volver a actuar."
   },
   "CalendarMemorable": {
     "title": "Fechas señaladas",
@@ -3714,14 +3716,51 @@
     "instagramSettings": "Configuración de Instagram",
     "instagramSetup": "Para obtener comentarios nuevos, vuelve a conectar Instagram con acceso a los comentarios.",
     "instagramReadOnly": "Instagram · Solo lectura. Marcar como leída o resuelta solo cambia la conversación en Pubrick.",
-    "instagramBounded": "Hasta {limit} comentarios principales por solicitud. No se registran respuestas ni eliminaciones.",
+    "instagramBounded": "Hasta {limit} comentarios principales por solicitud. No se recopilan respuestas ni eliminaciones.",
     "instagramTruncated": "Comentario abreviado. Lee el texto completo en Instagram.",
     "openComments": "Abrir comentarios",
     "collectComments": "Cargar comentarios",
     "instagramHint": "El acceso a los comentarios es opcional y se puede activar en Canales.",
     "markCommentsRead": "Marcar comentarios como leídos",
     "noComments": "Aún no se han obtenido comentarios de texto.",
-    "instagramManager": "Pide a un propietario o administrador que habilite el acceso a los comentarios de Instagram."
+    "instagramManager": "Pide a un propietario o administrador que habilite el acceso a los comentarios de Instagram.",
+    "instagramActive": "Instagram · Responde en público o modera comentarios como {sender}.",
+    "instagramCollectVisibility": "Recopila los comentarios para saber si este está oculto.",
+    "instagramHidden": "Oculto",
+    "instagramAction": {
+      "reply": "Responder",
+      "hide": "Ocultar",
+      "show": "Mostrar"
+    },
+    "instagramLatest": "Última acción · {action}",
+    "instagramStatus": {
+      "sending": "En curso",
+      "unknown": "Resultado desconocido",
+      "sent": "Instagram lo confirmó",
+      "failed": "Error",
+      "confirmed_sent": "Se marcó como aplicada",
+      "confirmed_not_sent": "Se marcó como no aplicada"
+    },
+    "instagramReviewOutcome": "Revisar resultado",
+    "instagramInvalid": "Revisa el texto de la respuesta y recarga la conversación antes de continuar.",
+    "instagramError": "No se pudo confirmar el resultado. Recarga la conversación y consulta Instagram antes de volver a actuar.",
+    "instagramRepeat": "Esta respuesta ya se envió.",
+    "instagramDiscard": "Descartar respuesta",
+    "instagramConfirmHide": "¿Ocultar este comentario?",
+    "instagramConfirmShow": "¿Mostrar este comentario?",
+    "instagramNotApplied": "No se aplicó",
+    "instagramApplied": "Se aplicó",
+    "instagramInspect": "Comprueba el resultado de «{action}» en Instagram con esta cuenta. Tu elección solo registra el resultado en Pubrick.",
+    "instagramInspected": "Revisé este comentario en Instagram.",
+    "instagramEffect": {
+      "reply": "Tu respuesta será pública en Instagram.",
+      "hide": "Oculta este comentario en Instagram. Puedes volver a mostrarlo más tarde.",
+      "show": "Vuelve a mostrar este comentario en Instagram."
+    },
+    "instagramReplyId": "ID de respuesta en Instagram · {id}",
+    "instagramContradiction": "Instagram devolvió un ID después de marcar esta respuesta como ausente. Consulta la publicación antes de volver a responder.",
+    "instagramReload": "Recarga la conversación guardada antes de volver a actuar sobre este comentario.",
+    "instagramCollectAgain": "Recopila los comentarios para ver el texto y la visibilidad actuales."
   },
   "MetaConnections": {
     "insights": "Permisos de Instagram",
@@ -3774,8 +3813,11 @@
     "reloadRequired": "Recarga este canal para consultar su conexión actual.",
     "reload": "Recargar canal",
     "requestComments": "Leer comentarios en la bandeja de entrada",
-    "commentsHint": "Opcional. Instagram pide gestionar comentarios. Pubrick solo los lee cuando eliges una publicación.",
-    "commentsGranted": "Acceso a comentarios concedido"
+    "commentsHint": "Opcional. Instagram pide permiso para gestionar comentarios. Las respuestas y la moderación se activan por separado.",
+    "commentsGranted": "Acceso a comentarios concedido",
+    "allowActions": "Permitir respuestas y moderación",
+    "disableActions": "Desactivar respuestas y moderación",
+    "actionsHint": "Los editores podrán responder en público, ocultar comentarios y volver a mostrarlos. Se desactiva al reconectar."
   },
   "MetaPreparations": {
     "title": "Preparación de Meta",

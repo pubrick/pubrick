@@ -10,12 +10,17 @@ import {
   type InboxReplyDto,
   type InboxReplyInput,
   type InboxSenderPreviewDto,
+  type InstagramActionDto,
   isOrganizationManager,
 } from "@pubrick/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  InstagramCommentActions,
+  type InstagramDraft,
+} from "@/components/instagram-comment-actions";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -313,6 +318,8 @@ export function InboxConversation({
   const [detail, setDetail] = useState<InboxDetailDto | null>(null);
   const [selected, setSelected] = useState<InboxMessageDto | null>(null);
   const [body, setBody] = useState("");
+  const [draft, setDraft] = useState<InstagramDraft | null>(null);
+  const unsaved = Boolean(body || draft?.body);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{
@@ -325,23 +332,42 @@ export function InboxConversation({
     sender: InboxSenderPreviewDto;
   } | null>(null);
   const [inspected, setInspected] = useState(false);
-  const [backConfirm, setBackConfirm] = useState(false);
+  const [discard, setDiscard] = useState<"back" | "editor" | null>(null);
+  function discardDraft() {
+    if (draft?.body) setDiscard("editor");
+    else setDraft(null);
+  }
   const epoch = useRef(0);
   const operation = useRef<{
     input: InboxReplyInput;
     sender: InboxSenderPreviewDto;
     target: InboxMessageDto;
   } | null>(null);
-  const load = useCallback(async () => {
-    const current = ++epoch.current;
-    setError(null);
-    try {
-      const result = await api<InboxDetailDto>(path, { cache: "no-store" });
-      if (current === epoch.current) setDetail(result);
-    } catch (cause) {
-      if (current === epoch.current) setError(errorMessage(cause, t("loadError"), te));
-    }
-  }, [path, t, te]);
+  const load = useCallback(
+    async (receipt?: InstagramActionDto) => {
+      setBusy(true);
+      const current = ++epoch.current;
+      setError(null);
+      try {
+        const result = await api<InboxDetailDto>(path, { cache: "no-store" });
+        if (current !== epoch.current) return;
+        if (receipt) {
+          // Reload in place only if this page includes the new receipt. A write
+          // on an older page must not jump to the beginning and hide the result.
+          const latest = result.messages.rows.find(
+            (row) => row.id === receipt.messageId,
+          )?.instagramAction;
+          if (latest?.id !== receipt.id || latest.status !== receipt.status) return;
+        }
+        setDetail(result);
+      } catch (cause) {
+        if (current === epoch.current) setError(errorMessage(cause, t("loadError"), te));
+      } finally {
+        if (current === epoch.current) setBusy(false);
+      }
+    },
+    [path, t, te],
+  );
   useEffect(() => {
     void load();
     return () => {
@@ -349,14 +375,14 @@ export function InboxConversation({
     };
   }, [load]);
   useEffect(() => {
-    if (!body) return;
+    if (!unsaved) return;
     const prevent = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", prevent);
     return () => window.removeEventListener("beforeunload", prevent);
-  }, [body]);
+  }, [unsaved]);
   const stale =
     selected &&
     !detail?.messages.rows.some(
@@ -493,6 +519,15 @@ export function InboxConversation({
     }
   }
   const instagram = detail?.conversation.platform === "instagram_native";
+  const access = detail?.instagram && {
+    ...detail.instagram,
+    canAct:
+      detail.instagram.canAct &&
+      detail.publicationAvailable &&
+      detail.instagram.enabled &&
+      detail.instagram.editor &&
+      !!detail.instagram.senderLabel,
+  };
   const back = `/${locale}/brands/${brandId}/inbox`;
   return (
     <div className="space-y-5 [&_button]:min-h-11">
@@ -500,16 +535,18 @@ export function InboxConversation({
         href={back}
         className="inline-flex min-h-11 items-center text-sm text-fg-secondary underline"
         onClick={(event) => {
-          if (body) {
+          if (unsaved) {
             event.preventDefault();
-            setBackConfirm(true);
+            setDiscard("back");
           }
         }}
       >
         {t("backInbox")}
       </Link>
-      <p className="max-w-3xl text-sm text-fg-secondary">
-        {t(instagram ? "instagramReadOnly" : "scope")}
+      <p className="max-w-3xl break-words text-sm text-fg-secondary">
+        {instagram && access?.canAct
+          ? t("instagramActive", { sender: `@${access.senderLabel}` })
+          : t(instagram ? "instagramReadOnly" : "scope")}
       </p>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -550,6 +587,9 @@ export function InboxConversation({
             <div>
               <InstagramAccess brandId={brandId} hint="instagramSetup" />
             </div>
+          )}
+          {instagram && detail.canCollect && access?.editor && !access.enabled && (
+            <p className="text-sm text-fg-secondary">{te("inbox_instagram_disabled")}</p>
           )}
           {isLinkableUrl(detail.conversation.postUrl) && (
             <a
@@ -636,7 +676,11 @@ export function InboxConversation({
               detail.messages.rows.map((message) => (
                 <Card
                   key={message.id}
-                  className={selected?.id === message.id ? "border-accent" : undefined}
+                  className={
+                    (instagram ? draft?.target.id : selected?.id) === message.id
+                      ? "border-accent"
+                      : undefined
+                  }
                 >
                   {instagram && message.username && (
                     <p className="mb-1 break-words text-sm font-medium">@{message.username}</p>
@@ -653,7 +697,19 @@ export function InboxConversation({
                       {t(instagram ? "instagramTruncated" : "truncated")}
                     </p>
                   )}
-                  {!instagram && (
+                  {instagram ? (
+                    <InstagramCommentActions
+                      onDiscard={discardDraft}
+                      path={path}
+                      message={message}
+                      access={access}
+                      draft={draft}
+                      setDraft={setDraft}
+                      busy={busy}
+                      setBusy={setBusy}
+                      reload={load}
+                    />
+                  ) : (
                     <Button
                       className="min-h-11"
                       variant="secondary"
@@ -686,6 +742,20 @@ export function InboxConversation({
               </Card>
             )}
           </section>
+          {instagram &&
+            draft &&
+            !detail.messages.rows.some((row) => row.id === draft.target.id) && (
+              <Card className="space-y-3">
+                <p className="text-sm text-fg-secondary">{t("reviewSelection")}</p>
+                <blockquote className="max-h-40 overflow-auto break-words text-sm">
+                  {draft.target.body}
+                </blockquote>
+                <Textarea label={t("replyBody")} value={draft.body} readOnly />
+                <Button variant="secondary" disabled={busy} onClick={discardDraft}>
+                  {t("instagramDiscard")}
+                </Button>
+              </Card>
+            )}
           {detail.messages.nextCursor && (
             <Button
               className="min-h-11"
@@ -945,21 +1015,33 @@ export function InboxConversation({
         )}
       </Modal>
       <Modal
-        open={backConfirm}
-        onClose={() => setBackConfirm(false)}
+        open={discard !== null}
+        onClose={() => setDiscard(null)}
         title={t("unsavedTitle")}
         footer={
-          <>
-            <Button className="min-h-11" variant="secondary" onClick={() => setBackConfirm(false)}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button className="min-h-11" variant="secondary" onClick={() => setDiscard(null)}>
               {t("keepWriting")}
             </Button>
-            <Link
-              href={back}
-              className="inline-flex min-h-11 items-center text-sm text-danger underline"
-            >
-              {t("discardLeave")}
-            </Link>
-          </>
+            {discard === "editor" ? (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDraft(null);
+                  setDiscard(null);
+                }}
+              >
+                {t("instagramDiscard")}
+              </Button>
+            ) : (
+              <Link
+                href={back}
+                className="inline-flex min-h-11 items-center text-sm text-danger underline"
+              >
+                {t("discardLeave")}
+              </Link>
+            )}
+          </div>
         }
       >
         <p className="text-sm">{t("unsavedHint")}</p>

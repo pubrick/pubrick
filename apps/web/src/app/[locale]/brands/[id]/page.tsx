@@ -4,6 +4,7 @@ import {
   type BrandLinkPolicy,
   DEFAULT_CAMPAIGN_TEMPLATE,
   DEFAULT_UTM,
+  hasInstagramCommentsScope,
   hasInstagramInsightsScope,
   hasOrganizationRole,
   isAvailablePlatform,
@@ -64,6 +65,7 @@ type Channel = {
   platform: string;
   name: string;
   metricsAutoRefresh?: boolean;
+  instagramActionsEnabled?: boolean;
   linkedinInsightsEnabled?: boolean;
   scheduledCount?: number;
   health?: { state: "ok" | "failed" | "unknown"; checkedAt: string | null };
@@ -222,8 +224,8 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, VerifyResult | "loading">>({});
-  const [metricsBusy, setMetricsBusy] = useState<string | null>(null);
-  const [metricsError, setMetricsError] = useState<Record<string, string>>({});
+  const [settingBusy, setSettingBusy] = useState<Record<string, boolean>>({});
+  const [settingError, setSettingError] = useState<Record<string, string>>({});
   // POST /api/channels is not idempotent: the same credentials submitted twice
   // make two channels, and every future post goes out twice. A click is a
   // discrete React event, so `disabled` is on the button in the DOM before an
@@ -668,25 +670,33 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
     }
   }
 
-  async function toggleMetrics(
+  async function toggleSetting(
     channel: Channel,
-    setting: "metricsAutoRefresh" | "linkedinInsightsEnabled" = "metricsAutoRefresh",
+    setting:
+      | "metricsAutoRefresh"
+      | "linkedinInsightsEnabled"
+      | "instagramActionsEnabled" = "metricsAutoRefresh",
   ) {
-    setMetricsBusy(channel.id);
-    setMetricsError((previous) => ({ ...previous, [channel.id]: "" }));
+    setSettingBusy((previous) => ({ ...previous, [channel.id]: true }));
+    setSettingError((previous) => ({ ...previous, [channel.id]: "" }));
     try {
       const updated = await api<Channel>(`/api/channels/${channel.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ [setting]: !channel[setting] }),
+        body: JSON.stringify({
+          [setting]: !channel[setting],
+          ...(setting === "instagramActionsEnabled" && {
+            expectedGeneration: channel.connection?.generation,
+          }),
+        }),
       });
       setChannels(
         (previous) => previous?.map((item) => (item.id === channel.id ? updated : item)) ?? null,
       );
     } catch (err) {
       const message = describeError(err);
-      if (message) setMetricsError((previous) => ({ ...previous, [channel.id]: message }));
+      if (message) setSettingError((previous) => ({ ...previous, [channel.id]: message }));
     } finally {
-      setMetricsBusy(null);
+      setSettingBusy((previous) => ({ ...previous, [channel.id]: false }));
     }
   }
 
@@ -959,6 +969,14 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
           {channels.map((c) => {
             const result = testResults[c.id];
             const health = c.health?.state ?? "unknown";
+            const instagramActions =
+              canManageAccess &&
+              c.platform === "instagram_native" &&
+              c.connection?.generation !== undefined &&
+              (c.instagramActionsEnabled ||
+                (c.connection.state === "connected" &&
+                  !!c.connection.account &&
+                  hasInstagramCommentsScope(c.connection.scopes)));
             const instagramMetrics =
               canManageAccess &&
               c.platform === "instagram_native" &&
@@ -985,9 +1003,9 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                   // The failure case needs a real element for role="alert", so
                   // it stays an element — that test matches by role, not text,
                   // so the double wrapper there is harmless.
-                  metricsError[c.id] ? (
+                  settingError[c.id] ? (
                     <span role="alert" className="text-danger">
-                      {metricsError[c.id]}
+                      {settingError[c.id]}
                     </span>
                   ) : isManualPlatform(c.platform) ? (
                     t("manualMeta")
@@ -1055,6 +1073,26 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                             onChanged={loadChannels}
                           />
                         )}
+                        {instagramActions && (
+                          <span className="flex min-w-0 max-w-sm flex-col items-start gap-1">
+                            <Button
+                              className="min-h-11 h-auto py-2"
+                              variant="secondary"
+                              size="sm"
+                              disabled={settingBusy[c.id]}
+                              aria-describedby={`instagram-actions-${c.id}`}
+                              onClick={() => toggleSetting(c, "instagramActionsEnabled")}
+                            >
+                              {tm(c.instagramActionsEnabled ? "disableActions" : "allowActions")}
+                            </Button>
+                            <span
+                              className="text-xs text-fg-secondary"
+                              id={`instagram-actions-${c.id}`}
+                            >
+                              {tm("actionsHint")}
+                            </span>
+                          </span>
+                        )}
                         {linkedinPage && (
                           <div className="flex flex-col items-start gap-1">
                             <Button
@@ -1062,11 +1100,11 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                               variant="secondary"
                               size="sm"
                               disabled={
-                                metricsBusy === c.id ||
+                                settingBusy[c.id] ||
                                 (!linkedinMetrics && c.connection?.state !== "connected")
                               }
                               aria-describedby={`linkedin-metrics-${c.id}`}
-                              onClick={() => toggleMetrics(c, "linkedinInsightsEnabled")}
+                              onClick={() => toggleSetting(c, "linkedinInsightsEnabled")}
                             >
                               {linkedinMetrics ? tl("disableInsights") : tl("enableInsights")}
                             </Button>
@@ -1082,8 +1120,8 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                           <Button
                             size="sm"
                             variant="secondary"
-                            disabled={metricsBusy === c.id}
-                            onClick={() => toggleMetrics(c)}
+                            disabled={settingBusy[c.id]}
+                            onClick={() => toggleSetting(c)}
                             aria-label={
                               c.metricsAutoRefresh
                                 ? metricsLabel("autoMetricsDisable")
