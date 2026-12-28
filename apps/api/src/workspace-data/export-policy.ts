@@ -131,6 +131,11 @@ export const WORKSPACE_EXPORT_TABLES = [
     ],
   },
   {
+    key: "inboxTopicLinks",
+    table: schema.inboxTopicLinks,
+    fields: ["orgId", "brandId", "conversationId", "messageId", "topicId"],
+  },
+  {
     key: "inboxActivities",
     table: schema.inboxActivities,
     fields: ["seq", "orgId", "brandId", "conversationId", "activityAt"],
