@@ -199,6 +199,7 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
     channelId?: string,
     expectedGeneration?: number,
     requestInsights = false,
+    requestComments = false,
   ) {
     const response = await value.agent
       .post("/api/channels/meta/authorize")
@@ -208,6 +209,7 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
         name: "Studio connection",
         locale: "ru",
         ...(channelId ? { channelId, expectedGeneration } : {}),
+        ...(requestComments && { requestComments }),
         ...(requestInsights && { requestInsights }),
       })
       .expect(200);
@@ -816,6 +818,36 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
     expect((await first).status).toBe(200);
     expect(facebookVerify).toHaveBeenCalledOnce();
     expect(await channels(value)).toHaveLength(1);
+  });
+  it("keeps Instagram comment permission opt-in even when Meta returns prior grants", async () => {
+    const value = await owner();
+    const provider = "instagram_native";
+    const basic = grant(provider);
+    const comment = "instagram_business_manage_comments";
+    const full = {
+      ...basic,
+      credentials: {
+        ...basic.credentials,
+        scopes: basic.credentials.scopes + " " + comment + " instagram_business_manage_insights",
+      },
+    };
+    const first = await begin(value, provider, undefined, undefined, false, true);
+    expect(new URL(first.response.body.authorizationUrl).searchParams.get("scope")).toBe(
+      "instagram_business_basic,instagram_business_content_publish," + comment,
+    );
+    connect.mockResolvedValueOnce(structuredClone(full));
+    const { body } = await complete(value, first);
+    expect((await stored(value, body.channelId)).scopes).toBe(
+      basic.credentials.scopes + " " + comment,
+    );
+    const both = await begin(value, provider, body.channelId, 1, true, true);
+    connect.mockResolvedValueOnce(structuredClone(full));
+    await complete(value, both);
+    expect((await stored(value, body.channelId)).scopes).toBe(full.credentials.scopes);
+    const last = await begin(value, provider, body.channelId, 2);
+    connect.mockResolvedValueOnce(structuredClone(full));
+    await complete(value, last);
+    expect((await stored(value, body.channelId)).scopes).toBe(basic.credentials.scopes);
   });
   it("binds Instagram Insights consent to the checked state and retains only granted access", async () => {
     const value = await owner();
