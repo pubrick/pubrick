@@ -7,7 +7,7 @@ import { badRequest, conflict, notFound } from "../api-error";
 import { db } from "../db";
 import { holdOrganization } from "../organization-lock";
 import { authorizeRequestActor } from "../request-authority-admission";
-import { lockProjectItem } from "./project-lock";
+import { lockProjectItem, type ProjectTransaction } from "./project-lock";
 
 const {
   contentItems,
@@ -153,72 +153,80 @@ export class InstagramStudioRepository {
     format: InstagramStudioFormat,
     data: InstagramStudioSave,
   ): Promise<InstagramStudio> {
-    return db.transaction(async (tx) => {
-      const item = await lockProjectItem(tx, orgId, contentItemId);
-      const projectScope = and(
-        eq(projects.orgId, orgId),
-        eq(projects.format, format),
-        eq(projects.contentItemId, contentItemId),
-      );
-      const [current] = await tx
-        .select({ revision: projects.revision })
-        .from(projects)
-        .where(projectScope);
-      if ((current?.revision ?? 0) !== data.expectedRevision) {
-        throw conflict(
-          "instagram_studio_changed",
-          "The storyboard was changed in another session. Reload its saved version.",
-        );
-      }
-      const mediaIds = [
-        ...new Set(data.shots.flatMap((shot) => (shot.mediaId ? [shot.mediaId] : []))),
-      ];
-      if (mediaIds.length) {
-        const assets = await tx
-          .select({ id: mediaAssets.id })
-          .from(mediaAssets)
-          .where(
-            and(
-              eq(mediaAssets.orgId, orgId),
-              eq(mediaAssets.brandId, item.brandId),
+    return db.transaction((tx) => this.saveInTransaction(orgId, tx, contentItemId, format, data));
+  }
 
-              inArray(mediaAssets.id, mediaIds),
-            ),
-          )
-          .orderBy(asc(mediaAssets.id))
-          .for("key share");
-        if (assets.length !== mediaIds.length)
-          throw notFound("media_not_found", "Media not found in this brand");
-      }
-      const revision = data.expectedRevision + 1;
-      const header = { revision, caption: data.caption };
-      if (current) {
-        await tx.update(projects).set(header).where(projectScope);
-        await tx
-          .delete(shots)
-          .where(
-            and(
-              eq(shots.orgId, orgId),
-              eq(shots.format, format),
-              eq(shots.contentItemId, contentItemId),
-            ),
-          );
-      } else {
-        await tx
-          .insert(projects)
-          .values({ orgId, brandId: item.brandId, contentItemId, format, ...header });
-      }
-      await tx.insert(shots).values(
-        data.shots.map((shot, position) => ({
-          ...shot,
-          orgId,
-          brandId: item.brandId,
-          contentItemId,
-          position,
-          format,
-        })),
+  async saveInTransaction(
+    orgId: string,
+    tx: ProjectTransaction,
+    contentItemId: string,
+    format: InstagramStudioFormat,
+    data: InstagramStudioSave,
+  ): Promise<InstagramStudio> {
+    const item = await lockProjectItem(tx, orgId, contentItemId);
+    const projectScope = and(
+      eq(projects.orgId, orgId),
+      eq(projects.format, format),
+      eq(projects.contentItemId, contentItemId),
+    );
+    const [current] = await tx
+      .select({ revision: projects.revision })
+      .from(projects)
+      .where(projectScope);
+    if ((current?.revision ?? 0) !== data.expectedRevision) {
+      throw conflict(
+        "instagram_studio_changed",
+        "The storyboard was changed in another session. Reload its saved version.",
       );
-      return { ...header, shots: data.shots };
-    });
+    }
+    const mediaIds = [
+      ...new Set(data.shots.flatMap((shot) => (shot.mediaId ? [shot.mediaId] : []))),
+    ];
+    if (mediaIds.length) {
+      const assets = await tx
+        .select({ id: mediaAssets.id })
+        .from(mediaAssets)
+        .where(
+          and(
+            eq(mediaAssets.orgId, orgId),
+            eq(mediaAssets.brandId, item.brandId),
+
+            inArray(mediaAssets.id, mediaIds),
+          ),
+        )
+        .orderBy(asc(mediaAssets.id))
+        .for("key share");
+      if (assets.length !== mediaIds.length)
+        throw notFound("media_not_found", "Media not found in this brand");
+    }
+    const revision = data.expectedRevision + 1;
+    const header = { revision, caption: data.caption };
+    if (current) {
+      await tx.update(projects).set(header).where(projectScope);
+      await tx
+        .delete(shots)
+        .where(
+          and(
+            eq(shots.orgId, orgId),
+            eq(shots.format, format),
+            eq(shots.contentItemId, contentItemId),
+          ),
+        );
+    } else {
+      await tx
+        .insert(projects)
+        .values({ orgId, brandId: item.brandId, contentItemId, format, ...header });
+    }
+    await tx.insert(shots).values(
+      data.shots.map((shot, position) => ({
+        ...shot,
+        orgId,
+        brandId: item.brandId,
+        contentItemId,
+        position,
+        format,
+      })),
+    );
+    return { ...header, shots: data.shots };
   }
 }

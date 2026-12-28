@@ -124,7 +124,37 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
       .expect(200);
     expect((await client.get(`${base}/linkedin-document`)).body).toEqual(pdf);
   });
-  it("rolls back a mixed selection when a later format exists and rejects stale or out-of-scope sources", async () => {
+  it("rolls back a Reel if the PDF cannot use its video", async () => {
+    const { client, orgId, brandId, itemId } = await studio();
+    const [video] = await db
+      .insert(schema.mediaAssets)
+      .values({
+        orgId,
+        brandId,
+        kind: "video",
+        mimeType: "video/mp4",
+        name: "Kiln",
+        byteSize: 100,
+      })
+      .returning({ id: schema.mediaAssets.id });
+    if (!video) throw new Error("Missing video fixture");
+    const path = `/api/content/${itemId}/visual-series`;
+    await client
+      .post(path)
+      .send({
+        formats: ["reel", "linkedin"],
+        expectedBodyRevision: 0,
+        documentTitle: "Kiln",
+        caption: "",
+        slides: [
+          { text: "First firing", mediaId: video.id },
+          { text: "Glaze", mediaId: null },
+        ],
+      })
+      .expect(404);
+    expect((await client.get(path).expect(200)).body.saved).toEqual([]);
+  });
+  it("rejects existing formats and stale or out-of-scope sources", async () => {
     const { client, itemId } = await studio();
     const foreign = await studio();
     const base = `/api/content/${itemId}`;

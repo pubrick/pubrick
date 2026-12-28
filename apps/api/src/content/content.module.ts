@@ -28,6 +28,8 @@ import { PublicationCalendarRepository } from "./publication-calendar.repository
 import { PublicationOperationsController } from "./publication-operations.controller";
 import { ReadaptCaller } from "./readapt.caller";
 import { RefineCaller } from "./refine.caller";
+import { VisualSeriesController } from "./visual-series.controller";
+import { VisualSeriesRepository } from "./visual-series.repository";
 
 /**
  * `AiCredentialsModule` is imported for one thing: the org's key, resolved by
@@ -45,6 +47,7 @@ import { RefineCaller } from "./refine.caller";
   exports: [ContentRepository, InstagramStudioExportService],
   controllers: [
     ContentController,
+    VisualSeriesController,
     InstagramCarouselController,
     LinkedinDocumentController,
     InstagramNativePreparationController,
@@ -56,6 +59,7 @@ import { RefineCaller } from "./refine.caller";
   ],
   providers: [
     ContentRepository,
+    VisualSeriesRepository,
     InstagramCarouselRepository,
     LinkedinDocumentRepository,
     LinkedinDocumentDeliveryRepository,
