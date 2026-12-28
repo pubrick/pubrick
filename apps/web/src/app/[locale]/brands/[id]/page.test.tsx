@@ -1584,6 +1584,21 @@ describe("Instagram reply and moderation access", () => {
     ]);
     for (const body of writes) expect(channelUpdateSchema.parse(body)).toEqual(body);
   });
+  it("reads back the saved permission when the response is lost", async () => {
+    const saved = { ...channel, instagramActionsEnabled: false };
+    installHandlers([saved], (url, init) => {
+      if (url === "/api/channels/c1" && init?.method === "PATCH") {
+        saved.instagramActionsEnabled = true;
+        throw new TypeError("Connection closed");
+      }
+    });
+    await renderAsync(<BrandPage params={Promise.resolve({ id: "b1" })} />);
+    await userEvent.click(screen.getByRole("button", { name: "Allow replies and moderation" }));
+    expect(
+      await screen.findByRole("button", { name: "Disable replies and moderation" }),
+    ).toBeEnabled();
+  });
+
   it.each(["editor", "no_grant", "disconnected"])(
     "withholds the switch from %s",
     async (reason) => {

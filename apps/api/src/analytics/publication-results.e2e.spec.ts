@@ -720,7 +720,10 @@ describe.skipIf(!url)("publication result cohorts", () => {
     const unknown = (await send(await input()).expect(200)).body;
     expect(unknown).toMatchObject({ status: "unknown", canResolve: true });
     await send(await input()).expect(409);
-    const resolve = () => owner.agent.post(`${url}/instagram-actions/${unknown.id}/resolve`);
+    const resolve = () =>
+      owner.agent.post(
+        `${url.replace(owner.brandId, owner.brandId.toUpperCase())}/instagram-actions/${unknown.id}/resolve`,
+      );
     await resolve().send({ outcome: "not_sent" }).expect(400);
     expect(
       (await resolve().send({ outcome: "not_sent", inspectedProvider: true }).expect(200)).body
@@ -730,6 +733,25 @@ describe.skipIf(!url)("publication result cohorts", () => {
     writeComment.mockResolvedValueOnce({ status: "failed" });
     expect((await send(await input()).expect(200)).body.status).toBe("failed");
     expect(writeComment).toHaveBeenCalledTimes(5);
+    // A delayed commit acknowledgement must never dispatch after the recovery window.
+    const realNow = performance.now.bind(performance);
+    let elapsed = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + elapsed);
+    try {
+      inspectComment.mockImplementationOnce(async () => {
+        const transaction = db.transaction.bind(db);
+        vi.spyOn(db, "transaction").mockImplementationOnce(async (fn, config) => {
+          const result = await transaction(fn, config);
+          elapsed = 125_000;
+          return result;
+        });
+        return comment;
+      });
+      expect((await send(await input()).expect(200)).body.status).toBe("failed");
+      expect(writeComment).toHaveBeenCalledTimes(5);
+    } finally {
+      clock.mockRestore();
+    }
     const grantRole = async (role: "editor" | "author") => {
       const [member] = await db
         .update(schema.member)
