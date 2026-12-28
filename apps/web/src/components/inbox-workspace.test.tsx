@@ -533,6 +533,79 @@ describe("Instagram comment actions", () => {
     expect(instagramActionSchema.parse(sent)).toEqual(sent);
   });
 
+  it("offers the inverse action only after reloading the saved visibility and revision", async () => {
+    const { open, comment, latest, writes } = instagram();
+    const user = open(() => {
+      const hiding = comment.hidden === false;
+      comment.hidden = hiding;
+      comment.revision++;
+      comment.instagramAction = {
+        ...latest,
+        id: hiding ? receipt : preview,
+        action: hiding ? "hide" : "show",
+        body: null,
+      };
+      return response(comment.instagramAction);
+    });
+    for (const name of ["Hide", "Show"]) {
+      await user.click(await screen.findByRole("button", { name }));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+    }
+    expect(await screen.findByRole("button", { name: "Reply" })).toBeEnabled();
+    expect(writes.map((item) => item.body.expectedMessageRevision)).toEqual([0, 1]);
+    expect(fixtureRow(writes[1]).body.operationKey).not.toEqual(
+      fixtureRow(writes[0]).body.operationKey,
+    );
+  });
+
+  it("never resends after a lost response and guards the recovered draft against a duplicate", async () => {
+    const { open, comment, latest, writes } = instagram();
+    const user = open(() => {
+      comment.instagramAction = latest;
+      comment.revision++;
+      throw new TypeError("response lost");
+    });
+    await user.click(await screen.findByRole("button", { name: "Reply" }));
+    await user.type(screen.getByLabelText(en.Inbox.replyBody), "Good idea!");
+    await user.click(screen.getByRole("button", { name: en.Inbox.reviewSend }));
+    await user.click(screen.getByRole("button", { name: en.Inbox.send }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.Inbox.instagramError);
+    expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    expect(await screen.findByText(en.Inbox.instagramStatus.sent)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByText(en.Inbox.instagramRepeat)).toBeVisible();
+    expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
+    expect(writes).toHaveLength(1);
+  });
+
+  it("asks before discarding a draft and never moves it onto another comment", async () => {
+    const { open, current, comment, writes } = instagram();
+    current.messages.rows.push({ ...comment, id: preview, body: "Other comment" });
+    const user = open();
+    const [first, second] = await screen.findAllByRole("button", { name: "Reply" });
+    await user.click(fixtureRow(first));
+    await user.type(screen.getByLabelText(en.Inbox.replyBody), "Keep this");
+    expect(second).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: en.Inbox.instagramDiscard }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: en.Inbox.keepWriting }));
+    expect(screen.getByLabelText(en.Inbox.replyBody)).toHaveValue("Keep this");
+    expect(writes).toHaveLength(0);
+  });
+
+  it("keeps a coded Instagram access denial on HTTP 403", async () => {
+    const { open } = instagram();
+    const user = open(
+      () => response(refusalBody(403, "inbox_instagram_access", "Access denied"), 403),
+      "ru",
+    );
+    const name = ru.Inbox.instagramAction.hide;
+    await user.click(await screen.findByRole("button", { name }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(ru.Errors.inbox_instagram_access);
+  });
+
   it("requires a fresh collection when visibility is missing and blocks shortened targets", async () => {
     const { comment, current, open } = instagram();
     current.messages.rows.push({ ...comment, id: preview, bodyTruncated: true });
