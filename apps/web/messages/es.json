@@ -2606,6 +2606,7 @@
     "refreshFailed": "Las imágenes se guardaron, pero no se pudo actualizar el artículo. Recarga la publicación antes de publicarla."
   },
   "Analytics": {
+    "impressions": "Impresiones",
     "overviewTitle": "Resumen de actividad",
     "overviewIntro": "Registros observados en el período elegido; actividad, no alcance.",
     "overviewError": "No se pudo cargar el resumen de actividad.",
@@ -3472,6 +3473,12 @@
     "filterUnassigned": "Sin asignar"
   },
   "LinkedIn": {
+    "enableInsights": "Activar estadísticas de la página",
+    "disableInsights": "Desactivar estadísticas de la página",
+    "insightsHelp": "Pubrick usará el permiso actual de LinkedIn para consultar las estadísticas orgánicas. Se requiere acceso de administrador de la página. Al desactivarlo también se detienen las consultas automáticas.",
+    "autoMetricsEnable": "Activar consultas diarias",
+    "autoMetricsDisable": "Desactivar consultas diarias",
+    "autoMetricsHint": "Consulta las publicaciones de los últimos 90 días. Tras una consulta correcta se actualizan una vez al día.",
     "connect": "Conectar",
     "reconnect": "Reconectar",
     "disconnect": "Desconectar",
@@ -3507,6 +3514,14 @@
     "pageCapability": "Página de empresa · ID {id}"
   },
   "Results": {
+    "linkedin": {
+      "scope": "Las impresiones de LinkedIn cuentan cada aparición de una publicación de la página, incluidas las repeticiones. Se miden por separado de las vistas y no indican aperturas del PDF. Solo se incluye actividad orgánica.",
+      "available": "Consulta las estadísticas de cada publicación de la página más abajo.",
+      "reconnect": "Gestionar estadísticas de la página en Canales",
+      "manager": "Pide al propietario o a un administrador que active las estadísticas de la página de LinkedIn.",
+      "unavailable": "Se necesita una publicación confirmada de la página de los últimos 12 meses.",
+      "access": "Se requiere acceso a las estadísticas de la página de LinkedIn"
+    },
     "instagram": {
       "title": "Instagram por formato",
       "formats": {

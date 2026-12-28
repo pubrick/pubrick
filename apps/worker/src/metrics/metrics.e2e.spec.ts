@@ -5,10 +5,12 @@ import { encryptJson, VK_METRICS_QUEUE, type VkMetricsJob } from "@pubrick/share
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const readLinkedin = vi.hoisted(() => vi.fn());
 const readInsights = vi.hoisted(() => vi.fn());
 vi.mock("@pubrick/integrations", async (original) => ({
   ...(await original<typeof import("@pubrick/integrations")>()),
   readInstagramMediaInsights: readInsights,
+  readLinkedinPageStatistics: readLinkedin,
 }));
 const url = process.env.TEST_DATABASE_URL;
 
@@ -48,6 +50,8 @@ describe.skipIf(!url)("automatic publication metrics", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing fake VK address");
+    vi.stubEnv("LINKEDIN_CLIENT_ID", "fixture-app");
+    vi.stubEnv("LINKEDIN_CLIENT_SECRET", "fixture-secret");
     vi.stubEnv("INSTAGRAM_CLIENT_ID", "123456");
     vi.stubEnv("INSTAGRAM_CLIENT_SECRET", "synthetic-app-secret");
     process.env.DATABASE_URL = url;
@@ -315,5 +319,55 @@ describe.skipIf(!url)("automatic publication metrics", () => {
       .where(eq(schema.publications.id, id));
     await service.handle(payload);
     expect(readInsights).toHaveBeenCalledTimes(2);
+  });
+
+  it("queues only confirmed LinkedIn Page posts and discards results after revocation", async () => {
+    const pageId = randomUUID();
+    await db.insert(schema.channels).values({
+      id: pageId,
+      orgId,
+      brandId,
+      platform: "linkedin",
+      name: "Studio",
+      connectionTarget: "urn:li:organization:88",
+      connectionScopes: "openid profile rw_organization_admin w_organization_social",
+      connectionExpiresAt: new Date(Date.now() + 3600_000),
+      linkedinInsightsEnabled: true,
+      metricsAutoRefresh: true,
+      credentialsEncrypted: encryptJson(
+        { authorUrn: "urn:li:organization:88" },
+        process.env.APP_ENCRYPTION_KEY ?? "",
+      ),
+    });
+    const id = await addPublication("urn:li:share:941", pageId);
+    await addPublication("urn:li:activity:12", pageId);
+    const payload = { ...job(id), channelId: pageId };
+    const queued: VkMetricsJob[] = [];
+    await service.scan({
+      send: async (_: string, next: VkMetricsJob) => {
+        if (next.channelId === pageId) queued.push(next);
+      },
+    } as unknown as Parameters<typeof service.scan>[0]);
+    expect(queued).toEqual([payload]);
+    await service.handle({ ...payload, orgId: otherOrgId });
+    expect(readLinkedin).not.toHaveBeenCalled();
+    readLinkedin.mockImplementationOnce(async () => {
+      await db
+        .update(schema.channels)
+        .set({ metricsAutoRefresh: false, linkedinInsightsEnabled: false })
+        .where(eq(schema.channels.id, pageId));
+      return { views: null, impressions: 42, likes: null, comments: 1, shares: null };
+    });
+    await Promise.all([service.handle(payload), service.handle(payload)]);
+    await service.handle(payload);
+    expect(readLinkedin).toHaveBeenCalledTimes(1);
+    const [observed] = await db
+      .select({
+        status: schema.publicationMetrics.status,
+        impressions: schema.publicationMetrics.impressions,
+      })
+      .from(schema.publicationMetrics)
+      .where(eq(schema.publicationMetrics.publicationId, id));
+    expect(observed).toEqual({ status: "unavailable", impressions: null });
   });
 });

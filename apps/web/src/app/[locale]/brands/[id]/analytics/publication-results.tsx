@@ -22,6 +22,7 @@ import { platformName } from "@/lib/platform";
 import { InstagramResults } from "./instagram-results";
 
 type Channel = { id: string; name: string; platform: string };
+const PAGE_COUNTERS = ["impressions", "likes", "comments", "shares"] as const;
 type Loaded = { key: string; query: URLSearchParams; data: PublicationResultsPage };
 
 export function PublicationResults({
@@ -209,7 +210,13 @@ export function PublicationResults({
       if (version === generation.current) setExporting(false);
     }
   }
-  const number = (value: number | null) => (value === null ? "—" : value.toLocaleString(locale));
+  const hasLinkedin =
+    current?.data.channels.some((channel) => channel.linkedinPage) ||
+    current?.data.summary.totals.impressions != null ||
+    current?.data.previous.summary.totals.impressions != null;
+  const counters = hasLinkedin ? [...RESULT_COUNTERS, "impressions" as const] : RESULT_COUNTERS;
+  const number = (value: number | null | undefined) =>
+    value == null ? "—" : value.toLocaleString(locale);
   const observation = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -303,6 +310,7 @@ export function PublicationResults({
               channel={current.data.channels.find((channel) => channel.id === channelId)?.name}
             />
           )}
+          {hasLinkedin && <p className="text-sm text-fg-secondary">{t("linkedin.scope")}</p>}
           <div className="overflow-x-auto rounded-control border border-border-soft">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">{t("comparison")}</caption>
@@ -330,20 +338,22 @@ export function PublicationResults({
                     {number(current.data.previous.summary.measuredCount)}
                   </td>
                 </tr>
-                {RESULT_COUNTERS.map((counter) => (
+                {counters.map((counter) => (
                   <tr key={counter}>
                     <th className="p-3 font-medium">{ta(counter)}</th>
                     <td className="p-3 tabular-nums">
                       {number(current.data.summary.totals[counter])}
                       <span className="block text-xs text-fg-secondary">
-                        {t("coverage", { count: current.data.summary.observedCounts[counter] })}
+                        {t("coverage", {
+                          count: current.data.summary.observedCounts[counter] ?? 0,
+                        })}
                       </span>
                     </td>
                     <td className="p-3 tabular-nums">
                       {number(current.data.previous.summary.totals[counter])}
                       <span className="block text-xs text-fg-secondary">
                         {t("coverage", {
-                          count: current.data.previous.summary.observedCounts[counter],
+                          count: current.data.previous.summary.observedCounts[counter] ?? 0,
                         })}
                       </span>
                     </td>
@@ -387,18 +397,23 @@ export function PublicationResults({
                       measured: channel.summary.measuredCount,
                     })}
                   </p>
-                  {channel.platform === "instagram_native" && !channel.archived ? (
+                  {(channel.platform === "instagram_native" || channel.linkedinPage) &&
+                  !channel.archived ? (
                     channel.canCollectMetrics ? (
-                      <p className="mt-1 text-xs text-fg-secondary">{t("instagram.available")}</p>
+                      <p className="mt-1 text-xs text-fg-secondary">
+                        {t(channel.linkedinPage ? "linkedin.available" : "instagram.available")}
+                      </p>
                     ) : canReconnect ? (
                       <Link
                         href={`/${locale}/brands/${brandId}#channels`}
                         className="inline-flex min-h-11 items-center text-sm text-accent underline"
                       >
-                        {t("instagram.reconnect")}
+                        {t(channel.linkedinPage ? "linkedin.reconnect" : "instagram.reconnect")}
                       </Link>
                     ) : (
-                      <p className="mt-1 text-xs text-fg-secondary">{t("instagram.manager")}</p>
+                      <p className="mt-1 text-xs text-fg-secondary">
+                        {t(channel.linkedinPage ? "linkedin.manager" : "instagram.manager")}
+                      </p>
                     )
                   ) : (
                     <p className="mt-1 text-xs text-fg-secondary">
@@ -475,7 +490,10 @@ export function PublicationResults({
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                    {RESULT_COUNTERS.map((counter) => (
+                    {(post.linkedinPage || post.metrics.impressions != null
+                      ? PAGE_COUNTERS
+                      : RESULT_COUNTERS
+                    ).map((counter) => (
                       <span key={counter}>
                         <span className="text-fg-secondary">{ta(counter)}:</span>{" "}
                         {number(post.metrics[counter])}
@@ -493,10 +511,12 @@ export function PublicationResults({
                       </time>
                     )}
                     {!post.archived && post.insightsAccess === "unavailable" && (
-                      <span>{t("instagram.unavailable")}</span>
+                      <span>
+                        {t(post.linkedinPage ? "linkedin.unavailable" : "instagram.unavailable")}
+                      </span>
                     )}
                     {!post.archived && post.insightsAccess === "reconnect" && (
-                      <span>{t("instagram.access")}</span>
+                      <span>{t(post.linkedinPage ? "linkedin.access" : "instagram.access")}</span>
                     )}
                     {post.assertedAt && <span>{t("humanReceipt")}</span>}
                     {canManage && post.canRefresh && (

@@ -12,10 +12,15 @@ import { eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const readLinkedin = vi.hoisted(() => vi.fn());
 const readInsights = vi.hoisted(() => vi.fn());
 vi.mock("@pubrick/integrations", async (original) => ({
   ...(await original<typeof import("@pubrick/integrations")>()),
   readInstagramMediaInsights: readInsights,
+  readLinkedinPageStatistics: readLinkedin,
+}));
+vi.mock("../channels/linkedin-runtime-config", () => ({
+  linkedinRuntimeConfiguration: () => undefined,
 }));
 vi.mock("../channels/meta-runtime-config", () => ({ metaRuntimeConfiguration: () => undefined }));
 const url = process.env.TEST_DATABASE_URL;
@@ -24,6 +29,8 @@ describe.skipIf(!url)("publication result cohorts", () => {
   let app: INestApplication;
   let db: typeof import("../db")["db"];
   beforeAll(async () => {
+    vi.stubEnv("LINKEDIN_CLIENT_ID", "fixture-app");
+    vi.stubEnv("LINKEDIN_CLIENT_SECRET", "fixture-secret");
     vi.stubEnv("INSTAGRAM_CLIENT_ID", "123456");
     vi.stubEnv("INSTAGRAM_CLIENT_SECRET", "synthetic-app-secret");
     process.env.DATABASE_URL = url;
@@ -624,5 +631,101 @@ describe.skipIf(!url)("publication result cohorts", () => {
         .from(schema.publicationMetrics)
         .where(eq(schema.publicationMetrics.publicationId, id)),
     ).toEqual([]);
+  });
+
+  it("only measures confirmed Page receipts after opt-in and keeps organic impressions distinct", async () => {
+    const owner = await fixture();
+    const channelId = randomUUID();
+    await db.insert(schema.channels).values({
+      id: channelId,
+      orgId: owner.orgId,
+      brandId: owner.brandId,
+      platform: "linkedin",
+      name: "Studio",
+      connectionTarget: "urn:li:organization:17",
+      connectionScopes: "openid,profile,rw_organization_admin,w_organization_social",
+      connectionExpiresAt: new Date(Date.now() + 3600_000),
+      credentialsEncrypted: encryptJson(
+        { authorUrn: "urn:li:organization:17", accessToken: "fixture-personal-secret" },
+        process.env.APP_ENCRYPTION_KEY ?? "",
+      ),
+    });
+    const date = new Date(Date.now() - 60000);
+    const query = {
+      from: new Date(date.getTime() - 60000).toISOString(),
+      to: new Date().toISOString(),
+      channelId,
+    };
+    const view = async () =>
+      publicationResultsPageSchema.parse(
+        (await owner.agent.get(endpoint(owner)).query(query).expect(200)).body,
+      );
+    const add = async (externalId: string, assertedAt: Date | null = null) => {
+      const id = await receipt({ ...owner, channelId }, date.toISOString());
+      await db
+        .update(schema.publications)
+        .set({ externalId, assertedAt, externalUrl: null })
+        .where(eq(schema.publications.id, id));
+      return `/api/analytics/brands/${owner.brandId}/publications/${id}/refresh`;
+    };
+    const valid = await add("urn:li:ugcPost:242");
+    const asserted = await add("urn:li:share:328", date);
+    const malformed = await add("urn:li:activity:233");
+    const update = (body: object) => owner.agent.patch(`/api/channels/${channelId}`).send(body);
+    expect((await view()).channels[0]).toMatchObject({
+      linkedinPage: true,
+      canCollectMetrics: false,
+    });
+    await owner.agent.post(valid).expect(409);
+    await update({ metricsAutoRefresh: true }).expect(400);
+    await owner.agent
+      .patch(`/api/channels/${owner.channelId}`)
+      .send({ linkedinInsightsEnabled: true })
+      .expect(400);
+    await update({ linkedinInsightsEnabled: true }).expect(200);
+    await update({ metricsAutoRefresh: true }).expect(200);
+    const page = await view();
+    expect(page.channels[0]).toMatchObject({ canCollectMetrics: true });
+    expect(page.rows.filter((row) => row.canRefresh)).toHaveLength(1);
+    await owner.agent.post(asserted).expect(409);
+    await owner.agent.post(malformed).expect(409);
+    expect(readLinkedin).not.toHaveBeenCalled();
+    readLinkedin.mockResolvedValueOnce({
+      impressions: 56,
+      views: null,
+      likes: 0,
+      comments: 1,
+      shares: null,
+    });
+    expect((await owner.agent.post(valid).expect(200)).body).toMatchObject({
+      status: "available",
+      impressions: 56,
+      views: null,
+      likes: 0,
+    });
+    await owner.agent.post(valid).expect(409);
+    expect(readLinkedin).toHaveBeenCalledTimes(1);
+    expect(readLinkedin).toHaveBeenCalledWith(
+      expect.objectContaining({ authorUrn: "urn:li:organization:17" }),
+      "urn:li:organization:17",
+      "urn:li:ugcPost:242",
+      expect.anything(),
+    );
+    const measured = await view();
+    expect(measured.summary).toMatchObject({
+      totals: { impressions: 56, views: null, likes: 0 },
+      observedCounts: { impressions: 1, views: 0 },
+    });
+    expect(JSON.stringify(measured)).not.toContain("fixture-personal-secret");
+    const csv = await owner.agent
+      .get(`${endpoint(owner)}.csv`)
+      .query(query)
+      .expect(200);
+    expect(csv.text).toContain("impressions");
+    expect(csv.text).toContain(",56");
+    expect((await update({ linkedinInsightsEnabled: false }).expect(200)).body).toMatchObject({
+      metricsAutoRefresh: false,
+      linkedinInsightsEnabled: false,
+    });
   });
 });

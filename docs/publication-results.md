@@ -2,7 +2,7 @@
 
 The brand's Results screen provides 7-, 30- and 90-day receipt periods,
 an optional channel filter, chronological pagination, an equal-length previous
-period and CSV export. VK and native Instagram support metric collection.
+period and CSV export. VK, native Instagram and LinkedIn company Pages support metric collection.
 Connecting Instagram for publishing alone leaves collection off.
 
 ## Instagram by format
@@ -31,10 +31,23 @@ A removed channel keeps its attributable history without a refresh action.
 
 Automatic checks are optional. An owner or admin can change **Metrics** on
 the channel. Each hourly scan considers receipts from the last 90 days and
-queues up to 500 eligible posts across Instagram and VK. Instagram checks
+queues up to 500 eligible posts across Instagram, LinkedIn and VK. Instagram and LinkedIn checks
 wait 24 hours after success or one hour after an unavailable or failed read.
 Disabling the setting stops queued reads and discards results still in flight.
 Disconnecting or reconnecting without Insights turns automatic checks off.
+
+## LinkedIn Page analytics
+
+1. Connect a [company Page](linkedin.md). In the brand’s **Channels**, an owner or admin can choose **Enable Page analytics**. Publishing alone leaves collection off. Pubrick uses the existing `rw_organization_admin` permission. LinkedIn requires a Page administrator for reporting and may deny access even when the member can publish.
+2. Open **Results** and select **Check metrics** on a confirmed Page post. A check uses the exact share or UGC post ID returned by LinkedIn, including document posts. Personal profiles, manual confirmations and receipts older than 12 months are ineligible. A manual check is limited to once every 15 minutes per post.
+3. Choose **Enable daily checks** to include this Page in the hourly scan described above. Disabling Page analytics or disconnecting the Page also stops automatic checks. Existing observations stay visible.
+
+[LinkedIn’s organization share statistics](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/share-statistics)
+cover organic activity. **Impressions** count displays of the post, including repeats.
+The CSV column `impressions` is separate from `views`. Neither is a measure of PDF
+opens. The other counters show likes, comments and shares. Missing rows, negative
+net organic likes and unsupported values remain unknown. Opening Results reads
+saved data without contacting LinkedIn.
 
 ## What a period means
 

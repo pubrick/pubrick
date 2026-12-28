@@ -2606,6 +2606,7 @@
     "refreshFailed": "As imagens foram salvas, mas não foi possível atualizar o artigo. Recarregue o post antes de publicar."
   },
   "Analytics": {
+    "impressions": "Impressões",
     "overviewTitle": "Resumo da atividade",
     "overviewIntro": "Registros observados no período escolhido; atividade, não alcance.",
     "overviewError": "Não foi possível carregar o resumo da atividade.",
@@ -3472,6 +3473,12 @@
     "filterUnassigned": "Sem responsável"
   },
   "LinkedIn": {
+    "enableInsights": "Ativar estatísticas da página",
+    "disableInsights": "Desativar estatísticas da página",
+    "insightsHelp": "O Pubrick usará a permissão atual do LinkedIn para ler as estatísticas orgânicas. É necessário acesso de administrador da página. Desativar também interrompe as consultas automáticas.",
+    "autoMetricsEnable": "Ativar consultas diárias",
+    "autoMetricsDisable": "Desativar consultas diárias",
+    "autoMetricsHint": "Consulta as publicações dos últimos 90 dias. Após uma consulta bem-sucedida, atualiza uma vez por dia.",
     "connect": "Conectar",
     "reconnect": "Reconectar",
     "disconnect": "Desconectar",
@@ -3507,6 +3514,14 @@
     "pageCapability": "Página da empresa · ID {id}"
   },
   "Results": {
+    "linkedin": {
+      "scope": "As impressões do LinkedIn contam cada apresentação de uma publicação da página, incluindo repetições. São separadas das visualizações e não indicam aberturas do PDF. Incluem apenas atividade orgânica.",
+      "available": "Consulte abaixo as estatísticas de cada publicação da página.",
+      "reconnect": "Gerir as estatísticas da página em Canais",
+      "manager": "Peça ao proprietário ou a um administrador que ative as estatísticas da página do LinkedIn.",
+      "unavailable": "As estatísticas requerem uma publicação confirmada da página nos últimos 12 meses.",
+      "access": "É necessário acesso às estatísticas da página do LinkedIn"
+    },
     "instagram": {
       "title": "Instagram por formato",
       "formats": {

@@ -1,6 +1,7 @@
 import { HttpException, Injectable } from "@nestjs/common";
 import { linkedinPublisher } from "@pubrick/integrations";
 import {
+  LINKEDIN_PAGE_SCOPES,
   type LinkedInAuthorizationStart,
   linkedinAuthorizationCompletedSchema,
 } from "@pubrick/shared";
@@ -109,6 +110,9 @@ export class LinkedInConnectionsService {
             "LinkedIn returned an unusable Page name",
           );
         connection.account = proof.account;
+        // The token response can omit scope. A successful Page proof has separately
+        // confirmed every Page scope through LinkedIn's live introspection endpoint.
+        connection.credentials.scopes = LINKEDIN_PAGE_SCOPES.join(" ");
       }
       const channelId = await this.connections.finish(orgId, request, connection);
       return linkedinAuthorizationCompletedSchema.parse({

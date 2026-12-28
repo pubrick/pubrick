@@ -315,6 +315,59 @@ describe.skipIf(!url)("LinkedIn connection lifecycle (real database, fixture pro
     await complete(row, refused, 400);
     expect((await stored(row, channelId)).generation).toBe(2);
   });
+  it("requires a manager to opt in on a verified Page and clears both settings on disconnect", async () => {
+    const row = await owner();
+    const started = await begin(row, undefined, undefined, "4321");
+    const page = grant();
+    page.credentials.scopes = "";
+    exchange.mockResolvedValueOnce(page);
+    const channelId = (await complete(row, started)).body.channelId;
+    expect((await channels(row))[0]).toMatchObject({
+      linkedinInsightsEnabled: false,
+      metricsAutoRefresh: false,
+      connection: { scopes: "openid profile rw_organization_admin w_organization_social" },
+    });
+    const setRole = (role: string) =>
+      direct.db
+        .update(schema.member)
+        .set({ role })
+        .where(
+          and(eq(schema.member.organizationId, row.orgId), eq(schema.member.userId, row.userId)),
+        );
+    const enable = () =>
+      row.agent
+        .patch(`/api/channels/${channelId}`)
+        .send({ linkedinInsightsEnabled: true, metricsAutoRefresh: true });
+    const [member] = await setRole("member").returning({ id: schema.member.id });
+    if (!member) throw new Error("Missing membership");
+    await enable().expect(404);
+    await direct.db
+      .insert(schema.brandAccess)
+      .values({ orgId: row.orgId, brandId: row.brandId, memberId: member.id });
+    await enable().expect(403);
+    await setRole("owner");
+    await enable().expect(200);
+    expect((await channels(row))[0]).toMatchObject({
+      linkedinInsightsEnabled: true,
+      metricsAutoRefresh: true,
+    });
+    await row.agent
+      .post(`/api/channels/linkedin/${channelId}/disconnect`)
+      .send({ expectedGeneration: 1 })
+      .expect(204);
+    expect((await channels(row))[0]).toMatchObject({
+      linkedinInsightsEnabled: false,
+      metricsAutoRefresh: false,
+    });
+    await enable().expect(409);
+  });
+  it("refuses analytics for personal accounts", async () => {
+    const row = await connected();
+    await row.agent
+      .patch(`/api/channels/${row.channelId}`)
+      .send({ linkedinInsightsEnabled: true })
+      .expect(400);
+  });
   it("refuses a Page request downgraded to personal before exchanging a code", async () => {
     const row = await owner();
     const started = await begin(row, undefined, undefined, "29876");

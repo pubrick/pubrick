@@ -2606,6 +2606,7 @@
     "refreshFailed": "Images saved, but the article could not be refreshed. Reload the post before publishing."
   },
   "Analytics": {
+    "impressions": "Impressions",
     "overviewTitle": "Activity overview",
     "overviewIntro": "Observed records in the selected period; workflow activity, not audience reach.",
     "overviewError": "Could not load the activity overview.",
@@ -3472,6 +3473,12 @@
     "filterUnassigned": "Unassigned"
   },
   "LinkedIn": {
+    "enableInsights": "Enable Page analytics",
+    "disableInsights": "Disable Page analytics",
+    "insightsHelp": "Use this Page’s existing LinkedIn permission to read organic post statistics. LinkedIn requires Page admin access. Turning this off stops automatic checks too.",
+    "autoMetricsEnable": "Enable daily checks",
+    "autoMetricsDisable": "Disable daily checks",
+    "autoMetricsHint": "Check posts from the last 90 days. Successful checks repeat once a day.",
     "connect": "Connect",
     "reconnect": "Reconnect",
     "disconnect": "Disconnect",
@@ -3507,6 +3514,14 @@
     "pageCapability": "Company Page · ID {id}"
   },
   "Results": {
+    "linkedin": {
+      "scope": "LinkedIn impressions count displays of a Page post, including repeats. They are separate from views and do not measure PDF opens. LinkedIn reports organic activity only.",
+      "available": "Check individual Page posts below for the latest statistics.",
+      "reconnect": "Manage Page analytics in Channels",
+      "manager": "Ask an owner or admin to enable LinkedIn Page analytics.",
+      "unavailable": "Statistics require a confirmed Page post from the past 12 months.",
+      "access": "LinkedIn Page analytics access required"
+    },
     "instagram": {
       "title": "Instagram by format",
       "formats": {

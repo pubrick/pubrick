@@ -10,6 +10,7 @@ export const publicationMetricsDtoSchema = z.object({
   status: z.enum(["not_collected", "refreshing", "available", "unavailable", "error"]),
   stale: z.boolean(),
   checkedAt: z.iso.datetime().nullable(),
+  impressions: z.number().int().nonnegative().nullable().optional(),
   views: z.number().int().nonnegative().nullable(),
   likes: z.number().int().nonnegative().nullable(),
   comments: z.number().int().nonnegative().nullable(),
@@ -62,6 +63,7 @@ export const analyticsDtoSchema = z.object({
   measuredCount: z.number().int().nonnegative(),
   hasMore: z.boolean(),
   totals: z.object({
+    impressions: z.number().int().nonnegative().nullable().optional(),
     views: z.number().int().nonnegative().nullable(),
     likes: z.number().int().nonnegative().nullable(),
     comments: z.number().int().nonnegative().nullable(),

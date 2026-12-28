@@ -1,11 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import {
-  collectInstagramInsights,
+  collectPublicationInsights,
   instagramGrantSql,
   instagramReceiptSql,
+  linkedinGrantSql,
+  linkedinReceiptSql,
   schema,
 } from "@pubrick/db";
-import { readInstagramMediaInsights, readVkPostMetrics } from "@pubrick/integrations";
+import {
+  readInstagramMediaInsights,
+  readLinkedinPageStatistics,
+  readVkPostMetrics,
+} from "@pubrick/integrations";
 import {
   decryptJson,
   VK_METRICS_QUEUE,
@@ -15,7 +21,7 @@ import {
 import { and, asc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { PgBoss } from "pg-boss";
 import { db } from "../db";
-import { env, metaApplications } from "../env";
+import { env, linkedinApplication, metaApplications } from "../env";
 
 const PAGE_SIZE = 100;
 const MAX_PAGES_PER_SCAN = 5;
@@ -78,6 +84,7 @@ export class MetricsService {
           and(
             or(
               eq(schema.channels.platform, "vk"),
+              and(linkedinGrantSql(Boolean(linkedinApplication)), linkedinReceiptSql()),
               and(
                 instagramGrantSql(metaApplications.instagram_native?.clientId),
                 sql`${instagramReceiptSql()} is not null`,
@@ -165,23 +172,40 @@ export class MetricsService {
           eq(schema.publications.id, job.publicationId),
           eq(schema.publications.orgId, job.orgId),
           eq(schema.publications.status, "published"),
-          or(eq(schema.channels.platform, "vk"), eq(schema.channels.platform, "instagram_native")),
+          or(
+            eq(schema.channels.platform, "vk"),
+            eq(schema.channels.platform, "instagram_native"),
+            eq(schema.channels.platform, "linkedin"),
+          ),
           eq(schema.channels.metricsAutoRefresh, true),
         ),
       )
       .limit(1);
     const row = rows[0];
     if (!row?.externalId) return;
-    if (row.platform === "instagram_native") {
-      await collectInstagramInsights(
+    if (row.platform === "instagram_native" || row.platform === "linkedin") {
+      await collectPublicationInsights(
         db,
-        { ...job, automatic: true, applicationId: metaApplications.instagram_native?.clientId },
-        ({ encrypted, target, mediaId }) =>
-          readInstagramMediaInsights(
-            decryptJson<Record<string, string>>(encrypted, env.APP_ENCRYPTION_KEY),
-            target,
-            mediaId,
-          ),
+        {
+          ...job,
+          automatic: true,
+          platform: row.platform,
+          applicationId:
+            row.platform === "linkedin"
+              ? linkedinApplication?.clientId
+              : metaApplications.instagram_native?.clientId,
+        },
+        ({ encrypted, target, mediaId }) => {
+          const credentials = decryptJson<Record<string, string>>(
+            encrypted,
+            env.APP_ENCRYPTION_KEY,
+          );
+          return row.platform === "linkedin"
+            ? readLinkedinPageStatistics(credentials, target, mediaId, {
+                linkedin: linkedinApplication,
+              })
+            : readInstagramMediaInsights(credentials, target, mediaId);
+        },
       );
       return;
     }

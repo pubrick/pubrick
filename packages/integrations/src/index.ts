@@ -7,6 +7,7 @@ export {
 export { readInstagramMediaInsights } from "./instagram-insights.js";
 export { instagramNativeStagedPublisher } from "./instagram-native.js";
 export { LINKEDIN_REQUEST_TIMEOUT_MS, linkedinPublisher } from "./linkedin.js";
+export { readLinkedinPageStatistics } from "./linkedin-insights.js";
 export { MASTODON_REQUEST_TIMEOUT_MS, mastodonPublisher } from "./mastodon.js";
 export { MAX_REQUEST_TIMEOUT_MS, maxPublisher } from "./max.js";
 export * from "./meta-credentials.js";
