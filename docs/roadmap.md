@@ -1,6 +1,6 @@
 # Development roadmap
 
-Updated 27 December 2026. **Instagram content creation is the first development priority.** A self-hosted creator can turn a saved post into an illustrated carousel, a Reel or a Story sequence and transfer the exported files to Instagram. These workflows work with the creator’s own photos and clips before the operator configures a Meta application.
+Updated 28 December 2026. **Instagram content creation is the first development priority.** A self-hosted creator can turn a saved post into an illustrated carousel, a Reel or a Story sequence and transfer the exported files to Instagram. These workflows work with the creator’s own photos and clips before the operator configures a Meta application.
 
 ## Instagram-first milestones
 
@@ -9,6 +9,8 @@ The first two milestones cover creation and manual handoff. Follow the [ceramics
 The fourth milestone has a [weekly review workflow](client-review.md#review-an-instagram-week). The [browser scenario](../scripts/e2e/instagram-native-journey.spec.ts) uses a separate mobile guest session to approve a Reel and Stories, request a slide edit and revisit the same link after the editor replaces the carousel. This local test uses synthetic accounts and stops before publication.
 
 The fifth milestone adds [Instagram results by format](publication-results.md#instagram-by-format), opt-in collection, a shareable period report and a path from a published post to its source. Local tests use synthetic media receipts and provider responses. A comparison against live Instagram Insights remains open alongside live delivery verification.
+
+The sixth milestone starts with [LinkedIn Pages and PDF carousels](linkedin.md). Page text uses the native publishing path with simulated provider responses in tests. A [mobile browser scenario](../scripts/e2e/instagram-carousel-journey.spec.ts) adapts an approved carousel, saves and approves its LinkedIn version, downloads the PDF and verifies the Instagram version is intact. PDF delivery is manual. Next steps are guest collection review, native document delivery and results linked to delivery receipts. Verify each live mode separately before claiming provider acceptance.
 
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |

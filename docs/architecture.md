@@ -68,7 +68,7 @@ fixed model and dimension. The metering (`usage.ts`), the call budget
 **`packages/integrations`** — publishers, one per platform, behind a registry
 typed over the platforms `shared` declares as publishable. Today: Telegram,
 VK community walls, MAX chats or channels, Bluesky accounts, Mastodon instances,
-self-hosted WordPress and personal LinkedIn public text. LinkedIn credentials
+self-hosted WordPress and public LinkedIn text for profiles and company Pages. LinkedIn credentials
 come from a session-bound, one-use OAuth connection; the worker verifies the
 actual application grant before creating a post. See [LinkedIn lifecycle](linkedin.md).
 Publishers distinguish permanent refusal, known retryable failure, unknown

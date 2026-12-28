@@ -30,13 +30,14 @@ brands — each with a voice, an audience and a content language the generator i
 instructed with — and channels with credentials encrypted at rest, plus content
 drafts, a review queue with approval/rejection/overrides, and publishing to
 Telegram, VK communities, MAX chats or channels, Bluesky accounts, Mastodon instances, self-hosted WordPress sites, and
-[personal LinkedIn accounts](docs/linkedin.md) (public text only), plus
+[LinkedIn profiles and company Pages](docs/linkedin.md) (public text), plus
 [Threads text, Instagram professional-account photos, carousels and Reels and Facebook Page text](docs/meta.md)
 with configured provider applications — through a restyled,
 installable (PWA) web app. [VC.ru, Dzen, Instagram, YouTube, RuTube, TenChat and T—Ж](docs/manual-publications.md)
 use a manual copy and confirmation workflow. External clients can review a single post or [an Instagram week](docs/client-review.md#review-an-instagram-week)
 through one expiring link. With optional [Instagram Insights](docs/publication-results.md#instagram-by-format),
 compare photos, carousels and Reels, copy a period report and start a new brief from the source.
+A saved Instagram carousel can become a [separately approved LinkedIn PDF](docs/linkedin.md#prepare-a-pdf-carousel) for manual upload.
 The team keeps [editorial notes](docs/editorial-notes.md) on saved versions. Editors can
 request a [metered whole-draft rewrite](docs/editorial-notes.md#whole-draft-ai-revision), compare
 it with the saved text, and explicitly accept or discard it. AI
