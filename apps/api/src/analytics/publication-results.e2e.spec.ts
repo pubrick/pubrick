@@ -14,11 +14,15 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const readLinkedin = vi.hoisted(() => vi.fn());
+const inspectComment = vi.hoisted(() => vi.fn());
+const writeComment = vi.hoisted(() => vi.fn());
 const readComments = vi.hoisted(() => vi.fn());
 const readInsights = vi.hoisted(() => vi.fn());
 vi.mock("@pubrick/integrations", async (original) => ({
   ...(await original<typeof import("@pubrick/integrations")>()),
   readInstagramComments: readComments,
+  inspectInstagramComment: inspectComment,
+  writeInstagramComment: writeComment,
   readInstagramMediaInsights: readInsights,
   readLinkedinPageStatistics: readLinkedin,
 }));
@@ -592,6 +596,135 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .where(eq(schema.channels.id, channelId));
     await collect().expect(409);
     expect(readComments).toHaveBeenCalledTimes(6);
+  });
+  it("requires manager opt-in and binds each Instagram action to a fresh reviewed comment", async () => {
+    const owner = await fixture();
+    const { add, channelId } = await instagram(owner, false, true);
+    const post = await add("photo", "17999999999999997");
+    await db
+      .update(schema.channels)
+      .set({ connectionAccount: "claystudio" })
+      .where(eq(schema.channels.id, channelId));
+    const comment = {
+      id: "17890000000000001",
+      username: "ceramics",
+      body: "What temperature?",
+      hidden: false,
+      bodyTruncated: false,
+      publishedAt: new Date(),
+    };
+    readComments.mockReset().mockResolvedValue({ messages: [comment], after: null });
+    inspectComment.mockReset().mockResolvedValue(comment);
+    writeComment.mockReset().mockResolvedValue({ status: "sent", externalId: null });
+    const base = `/api/brands/${owner.brandId}/inbox`;
+    const collect = () => owner.agent.post(`${base}/collect`).send({ publicationId: post.id });
+    const { body: conversation } = await collect().expect(200);
+    const url = `${base}/${conversation.id}`;
+    const detail = async () =>
+      inboxDetailDtoSchema.parse((await owner.agent.get(url).expect(200)).body);
+    const message = async () => {
+      const row = (await detail()).messages.rows[0];
+      if (!row) throw new Error("Missing comment");
+      return row;
+    };
+    const input = async (action = "reply") => {
+      const row = await message();
+      return {
+        operationKey: randomUUID(),
+        action,
+        ...(action === "reply" ? { body: "At 1200 degrees." } : {}),
+        messageId: row.id,
+        expectedMessageRevision: row.revision,
+        expectedMessageFingerprint: row.reviewFingerprint,
+        expectedGeneration: 1,
+      };
+    };
+    const send = (data: object) => owner.agent.post(`${url}/instagram-actions`).send(data);
+    const enable = (enabled = true, generation = 1) =>
+      owner.agent
+        .patch(`/api/channels/${channelId}`)
+        .send({ instagramActionsEnabled: enabled, expectedGeneration: generation });
+    const reply = await input();
+    await send(reply).expect(409);
+    expect(inspectComment).not.toHaveBeenCalled();
+    await enable(true, 2).expect(409);
+    expect((await enable().expect(200)).body.instagramActionsEnabled).toBe(true);
+    expect((await detail()).instagram).toMatchObject({
+      canAct: true,
+      senderLabel: "claystudio",
+      generation: 1,
+    });
+    await send({ ...reply, action: "hide" }).expect(400);
+    await send({ ...reply, body: " " }).expect(400);
+    await send({ ...reply, body: "x".repeat(1001) }).expect(400);
+    await send({ ...reply, expectedGeneration: 2 }).expect(409);
+    await send({ ...reply, expectedMessageFingerprint: "0".repeat(64) }).expect(409);
+    const other = await fixture();
+    await other.agent.post(`${url}/instagram-actions`).send(reply).expect(404);
+    inspectComment.mockResolvedValueOnce({ ...comment, body: "Edited" });
+    await send(reply).expect(409);
+    inspectComment.mockImplementationOnce(async () => {
+      await enable(false).expect(200);
+      return comment;
+    });
+    await send(reply).expect(409);
+    await enable().expect(200);
+    expect(writeComment).not.toHaveBeenCalled();
+    const externalId = "17890000000000002";
+    writeComment.mockImplementationOnce(async () => {
+      await send({ ...reply, operationKey: randomUUID() }).expect(409);
+      await collect().expect(409);
+      return { status: "sent", externalId };
+    });
+    const receipt = (await send(reply).expect(200)).body;
+    expect(receipt).toMatchObject({
+      action: "reply",
+      body: reply.body,
+      senderLabel: "claystudio",
+      status: "sent",
+      externalId,
+    });
+    expect(JSON.stringify(receipt)).not.toMatch(
+      /private-fixture|operationKey|credentials|manage_comments/,
+    );
+    expect((await send(reply).expect(200)).body).toEqual(receipt);
+    await send({ ...reply, body: "Different" }).expect(409);
+    await send({ ...reply, operationKey: randomUUID() }).expect(409);
+    expect(writeComment).toHaveBeenCalledTimes(1);
+    expect(writeComment.mock.calls[0]?.slice(1)).toEqual([
+      "instagram:88",
+      "17999999999999997",
+      comment.id,
+      { action: "reply", body: reply.body },
+    ]);
+    expect((await message()).instagramAction).toEqual(receipt);
+    await send(await input("hide")).expect(200);
+    expect((await message()).hidden).toBe(true);
+    await send(await input()).expect(409);
+    inspectComment.mockResolvedValueOnce({ ...comment, hidden: true });
+    await send(await input("show")).expect(200);
+    expect((await message()).hidden).toBe(false);
+    writeComment.mockRejectedValueOnce(new Error("lost reply"));
+    const unknown = (await send(await input()).expect(200)).body;
+    expect(unknown).toMatchObject({ status: "unknown", canResolve: true });
+    await send(await input()).expect(409);
+    const resolve = () => owner.agent.post(`${url}/instagram-actions/${unknown.id}/resolve`);
+    await resolve().send({ outcome: "not_sent" }).expect(400);
+    expect(
+      (await resolve().send({ outcome: "not_sent", inspectedProvider: true }).expect(200)).body
+        .status,
+    ).toBe("confirmed_not_sent");
+    await resolve().send({ outcome: "sent", inspectedProvider: true }).expect(409);
+    writeComment.mockResolvedValueOnce({ status: "failed" });
+    expect((await send(await input()).expect(200)).body.status).toBe("failed");
+    expect(writeComment).toHaveBeenCalledTimes(5);
+    await db
+      .update(schema.member)
+      .set({ role: "author" })
+      .where(eq(schema.member.organizationId, owner.orgId));
+    expect((await detail()).instagram?.canAct).toBe(false);
+    await send(await input()).expect(403);
+    await enable(false).expect(403);
   });
   it("keeps analytics access separate from Instagram comment consent", async () => {
     const owner = await fixture();
