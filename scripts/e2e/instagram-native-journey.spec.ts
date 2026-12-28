@@ -527,6 +527,13 @@ test("mobile Inbox finds a pending reply on a resolved Instagram post and keeps 
   await expect(pending).toHaveAttribute("aria-selected", "true");
   await expect(platform).toHaveValue("instagram_native");
   await expect(post).toBeVisible();
+  await expect(page.getByText(/Connect a Telegram user account/)).toHaveCount(0);
+  const tabs = await page
+    .getByRole("tab")
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()));
+  expect(tabs).toHaveLength(5);
+  expect(new Set(tabs.map((tab) => tab.top)).size).toBe(1);
+  expect(tabs.every((tab) => tab.width >= 44 && tab.height >= 44)).toBe(true);
   const screenshot = testInfo.outputPath("inbox-triage.png");
   await page.screenshot({ path: screenshot, fullPage: true });
   await testInfo.attach("Pending Instagram actions on mobile", {

@@ -128,6 +128,8 @@ describe("supported conversation inbox UX", () => {
     ).toHaveAttribute("href", `/en/brands/${brand}/inbox/${conversation}?${query}&view=pending`);
     await user.click(screen.getByRole("button", { name: "More discussions" }));
     expect(calls.at(-1)).toBe(`/api/brands/${brand}/inbox?${query}&cursor=older%2B`);
+    expect(screen.queryByText(/Connect a Telegram user account/)).toBeNull();
+    expect(screen.queryByText(en.Inbox.scope)).toBeNull();
     expect(screen.getAllByText("Saved publication")).toHaveLength(1);
   });
 
