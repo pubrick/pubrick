@@ -3773,7 +3773,16 @@
     "pendingComments": "Solo se muestran comentarios con acciones pendientes. Comprueba Instagram antes de registrar el resultado.",
     "allComments": "Mostrar todos los comentarios",
     "pendingDone": "Ya no quedan resultados pendientes en esta conversación.",
-    "pendingTelegram": "Ir a la respuesta pendiente"
+    "pendingTelegram": "Ir a la respuesta pendiente",
+    "topicAction": "Guardar como tema",
+    "topicHeading": "Nuevo tema desde la bandeja de entrada",
+    "topicHint": "Elimina nombres y datos privados. Solo se guardará el título en el banco de temas. No se enviará ninguna respuesta.",
+    "topicSave": "Guardar tema",
+    "topicOpen": "Abrir tema",
+    "topicSaved": "Guardado en el banco de temas",
+    "topicExists": "Ya está en el banco de temas",
+    "topicRetry": "No se confirmó el guardado. Vuelve a intentarlo para abrir el tema existente o guardarlo una sola vez.",
+    "topicCustom": "Escribe un título breve con tus propias palabras."
   },
   "MetaConnections": {
     "insights": "Permisos de Instagram",

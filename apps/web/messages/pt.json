@@ -3773,7 +3773,16 @@
     "pendingComments": "Apenas comentários com ações pendentes aparecem aqui. Confira o Instagram antes de registrar o resultado.",
     "allComments": "Mostrar todos os comentários",
     "pendingDone": "Não há mais resultados pendentes nesta conversa.",
-    "pendingTelegram": "Ir para a resposta pendente"
+    "pendingTelegram": "Ir para a resposta pendente",
+    "topicAction": "Salvar como tópico",
+    "topicHeading": "Novo tópico da caixa de entrada",
+    "topicHint": "Remova nomes e dados pessoais. Só o título vai para o banco de tópicos. Nenhuma resposta será enviada.",
+    "topicSave": "Salvar tópico",
+    "topicOpen": "Abrir tópico",
+    "topicSaved": "Salvo no banco de tópicos",
+    "topicExists": "Já está no banco de tópicos",
+    "topicRetry": "Não foi possível confirmar. Tente novamente para abrir o tópico existente ou salvá-lo uma única vez.",
+    "topicCustom": "Escreva um título curto com suas palavras."
   },
   "MetaConnections": {
     "insights": "Permissões do Instagram",
