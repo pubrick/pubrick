@@ -47,6 +47,13 @@ membership and may require refreshing. The client deduplicates IDs, without
 sorting each page locally. Message paging pins the first page's highest provider
 ID; another conversation, tenant, brand or filter cannot reuse its cursor.
 
+## Use a question in a future post
+
+Choose **Save as topic** under a complete message. Review the title before
+saving it in this brand's [topic bank](topic-bank.md#save-a-question-from-inbox).
+You can keep writing a reply while the new idea waits for approval.
+Saving does not mark the discussion as read or resolved.
+
 ## Explicit human replies
 
 Connect the workspace Telegram **user account** and configure `TELEGRAM_API_ID`

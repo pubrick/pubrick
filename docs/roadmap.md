@@ -54,6 +54,13 @@ reply on a resolved post and returns to the same filtered list. The
 discussion stays resolved after inspection. For Telegram, the editor can
 jump to a pending send even when other receipts fill the history.
 
+**From a question to the next post.** A creator can [save a topic from
+Inbox](topic-bank.md#save-a-question-from-inbox), edit the proposed title
+and open the idea in the brand's topic bank. The mobile example turns a
+question about firing temperature into a post idea about copper glazes.
+Local checks cover simultaneous saves, changed text and an older topic
+with activity outside the most recent 200 entries.
+
 **Next validation** — compare the saved text and time with a known comment
 on an authorized professional account. Repeat the read and check that a new
 comment reopens the resolved discussion. After the live read, verify
