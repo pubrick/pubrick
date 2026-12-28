@@ -220,6 +220,7 @@ export async function actOnInstagramComment(
   if (snapshot.body !== before.message.body || snapshot.hidden !== before.message.instagramHidden)
     throw changed();
 
+  const inspectedAt = performance.now();
   // Reauthorize after the provider read. The committed receipt is the dispatch boundary.
   const admission = await db.transaction(async (tx) => {
     await tx.execute(
@@ -287,13 +288,20 @@ export async function actOnInstagramComment(
   });
   if (admission.kind === "replay") return admission.receipt;
 
-  const outcome = await writeInstagramComment(
-    credentials,
-    p.target,
-    p.mediaId,
-    commentId,
-    input.action === "reply" ? { action: "reply", body: input.body } : { action: input.action },
-  ).catch(() => ({ status: "unknown" as const }));
+  // COMMIT can succeed long before its acknowledgement reaches this process.
+  // Never start a delayed request near lease expiry or after manual recovery.
+  const outcome =
+    performance.now() - inspectedAt > 15_000
+      ? { status: "failed" as const }
+      : await writeInstagramComment(
+          credentials,
+          p.target,
+          p.mediaId,
+          commentId,
+          input.action === "reply"
+            ? { action: "reply", body: input.body }
+            : { action: input.action },
+        ).catch(() => ({ status: "unknown" as const }));
   // Persist the provider outcome even if the initiating session has since expired.
   const persist = async (tx: Tx) => {
     await tx.execute(
@@ -352,7 +360,7 @@ export async function actOnInstagramComment(
     }
   }
   return db.transaction(async (tx) => {
-    const user = await actor(tx, orgId, brandId);
+    const user = await actor(tx, orgId, s.brandId);
     const saved = await replay(tx, s, user.userId, input);
     if (!saved) throw new NotFoundException();
     return saved;
@@ -366,9 +374,9 @@ export async function resolveInstagramAction(
   id: string,
   input: InstagramActionResolution,
 ) {
-  const s = { orgId, brandId, conversationId };
+  const s = { orgId, brandId: brandId.toLowerCase(), conversationId: conversationId.toLowerCase() };
   return db.transaction(async (tx) => {
-    const { userId } = await actor(tx, orgId, brandId);
+    const { userId } = await actor(tx, orgId, s.brandId);
     const exact = and(scope(s), eq(actions.id, id));
     const [source] = await tx.select({ id: actions.messageId }).from(actions).where(exact);
     if (!source) throw new NotFoundException();
