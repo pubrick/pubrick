@@ -27,6 +27,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { badRequest, conflict, notFound } from "../api-error";
 import { db } from "../db";
 import { env, linkedinApplication, metaApplications } from "../env";
+import { assertSessionCurrent } from "../inbox/inbox-authority";
 import { commentsGrant } from "../inbox/instagram-inbox.repository";
 import { holdOrganization } from "../organization-lock";
 import { QueueService } from "../queue/queue.service";
@@ -368,6 +369,7 @@ export class ChannelsRepository {
         .where(and(eq(schema.channels.orgId, orgId), eq(schema.channels.id, id)))
         .returning(PUBLIC_COLUMNS);
       if (!updated) throw notFound("channel_not_found", "Channel not found");
+      if (data.instagramActionsEnabled !== undefined) await assertSessionCurrent(tx);
       return updated;
     });
   }

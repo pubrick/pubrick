@@ -1966,7 +1966,8 @@
     "inbox_instagram_access": "Reconnect Instagram with comment access in the brand settings.",
     "inbox_instagram_failed": "Instagram could not complete this request. Reload the discussion and check the connection.",
     "inbox_instagram_disabled": "An owner or admin can allow replies and moderation in Channels.",
-    "inbox_instagram_pending": "The outcome is still uncertain. Reload the discussion and check Instagram before acting again."
+    "inbox_instagram_pending": "The outcome is still uncertain. Reload the discussion and check Instagram before acting again.",
+    "inbox_instagram_owner": "Instagram keeps your account’s own comments visible. Choose another comment."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",

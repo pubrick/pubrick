@@ -590,6 +590,7 @@ export const API_ERROR_CODES = [
   "inbox_instagram_access",
   "inbox_instagram_disabled",
   "inbox_instagram_pending",
+  "inbox_instagram_owner",
   "inbox_instagram_failed",
   "inbox_target_changed",
   "inbox_message_changed",

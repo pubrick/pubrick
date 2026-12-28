@@ -199,7 +199,8 @@ export async function actOnInstagramComment(
   conversationId: string,
   input: InstagramActionInput,
 ) {
-  const s = { orgId, brandId, conversationId };
+  const s = { orgId, brandId: brandId.toLowerCase(), conversationId: conversationId.toLowerCase() };
+  input = { ...input, messageId: input.messageId.toLowerCase() };
   const before = await db.transaction((tx) => review(tx, s, input, false));
   if (before.kind === "replay") return before.receipt;
   const { publication: p, commentId } = before;
@@ -211,11 +212,19 @@ export async function actOnInstagramComment(
   } catch {
     throw conflict("inbox_instagram_failed", "Instagram could not verify the current comment");
   }
+  if (input.action === "hide" && snapshot.owner)
+    throw conflict(
+      "inbox_instagram_owner",
+      "Instagram keeps comments by the account owner visible",
+    );
   if (snapshot.body !== before.message.body || snapshot.hidden !== before.message.instagramHidden)
     throw changed();
 
   // Reauthorize after the provider read. The committed receipt is the dispatch boundary.
   const admission = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('lock_timeout','3000ms',true),set_config('statement_timeout','5000ms',true)`,
+    );
     const current = await review(tx, s, input, true);
     if (current.kind === "replay") return current;
     const c = current.publication;
@@ -238,6 +247,7 @@ export async function actOnInstagramComment(
       .insert(actions)
       .values({
         ...s,
+        createdAt: sql`clock_timestamp()`,
         messageId: input.messageId,
         actorId: current.user.userId,
         operationKey: input.operationKey,
@@ -257,6 +267,21 @@ export async function actOnInstagramComment(
       .update(messages)
       .set({ revision: sql`${messages.revision}+1` })
       .where(messageScope(s, input.messageId));
+    // Anchor deadlines after lock waits. Refuse admission if the original lease ran out.
+    const [lease] = await tx
+      .update(leases)
+      .set({ expiresAt: sql`clock_timestamp()+interval '90 seconds'` })
+      .where(
+        and(
+          eq(leases.orgId, orgId),
+          eq(leases.brandId, brandId),
+          eq(leases.id, current.lease),
+          sql`${leases.expiresAt}>clock_timestamp()`,
+        ),
+      )
+      .returning({ id: leases.id });
+    if (!lease || (await databaseNow(tx)).getTime() - saved.createdAt.getTime() > 10_000)
+      throw changed();
     await assertSessionCurrent(tx);
     return { kind: "dispatch" as const, saved, lease: current.lease };
   });
@@ -270,7 +295,10 @@ export async function actOnInstagramComment(
     input.action === "reply" ? { action: "reply", body: input.body } : { action: input.action },
   ).catch(() => ({ status: "unknown" as const }));
   // Persist the provider outcome even if the initiating session has since expired.
-  await db.transaction(async (tx) => {
+  const persist = async (tx: Tx) => {
+    await tx.execute(
+      sql`select set_config('lock_timeout','1000ms',true),set_config('statement_timeout','2000ms',true)`,
+    );
     const exact = and(scope(s), eq(actions.id, admission.saved.id));
     await tx
       .delete(leases)
@@ -312,7 +340,17 @@ export async function actOnInstagramComment(
         })
         .where(target);
     }
-  });
+  };
+  // Only retry the idempotent database write. The network operation stays outside this loop.
+  const deadline = Date.now() + 6000;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await db.transaction(persist);
+      break;
+    } catch (error) {
+      if (attempt === 2 || Date.now() >= deadline) throw error;
+    }
+  }
   return db.transaction(async (tx) => {
     const user = await actor(tx, orgId, brandId);
     const saved = await replay(tx, s, user.userId, input);

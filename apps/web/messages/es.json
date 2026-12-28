@@ -1966,7 +1966,8 @@
     "inbox_instagram_access": "Vuelve a conectar Instagram con acceso a comentarios en la configuración de la marca.",
     "inbox_instagram_failed": "Instagram no pudo completar la solicitud. Recarga la conversación y revisa la conexión.",
     "inbox_instagram_disabled": "Un propietario o administrador puede permitir respuestas y moderación en Canales.",
-    "inbox_instagram_pending": "El resultado sigue sin confirmarse. Recarga la conversación y consulta Instagram antes de volver a actuar."
+    "inbox_instagram_pending": "El resultado sigue sin confirmarse. Recarga la conversación y consulta Instagram antes de volver a actuar.",
+    "inbox_instagram_owner": "Instagram mantiene visibles los comentarios de tu cuenta. Elige otro comentario."
   },
   "CalendarMemorable": {
     "title": "Fechas señaladas",

@@ -127,6 +127,7 @@ const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   inbox_instagram_access: "inbox_instagram_access",
   inbox_instagram_disabled: "inbox_instagram_disabled",
   inbox_instagram_pending: "inbox_instagram_pending",
+  inbox_instagram_owner: "inbox_instagram_owner",
   inbox_instagram_failed: "inbox_instagram_failed",
   inbox_target_changed: "inbox_target_changed",
   inbox_message_changed: "inbox_message_changed",

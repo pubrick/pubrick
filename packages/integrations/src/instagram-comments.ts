@@ -112,6 +112,7 @@ const snapshot = z.object({
   id: metaAccountIdSchema,
   media: z.object({ id: metaAccountIdSchema }),
   parent_id: z.never().optional(),
+  user: z.union([metaAccountIdSchema, z.object({ id: metaAccountIdSchema })]).nullish(),
   text: z
     .string()
     .trim()
@@ -127,7 +128,7 @@ export async function inspectInstagramComment(
   target: string,
   mediaId: string,
   commentId: string,
-): Promise<{ body: string; hidden: boolean }> {
+): Promise<{ body: string; hidden: boolean; owner?: boolean }> {
   const token = commentAccessToken(credentials, target, mediaId);
   if (!token || !metaAccountIdSchema.safeParse(commentId).success)
     throw new Error("Instagram comment access unavailable");
@@ -137,12 +138,17 @@ export async function inspectInstagramComment(
       `${META_GRAPH_API_VERSION}/${commentId}`,
       token,
       "read",
-      new URLSearchParams({ fields: "id,media,parent_id,text,hidden" }),
+      new URLSearchParams({ fields: "id,media,parent_id,text,hidden,user" }),
     ),
   );
   if (!result.success || result.data.id !== commentId || result.data.media.id !== mediaId)
     throw new Error("Invalid Instagram comment");
-  return { body: result.data.text, hidden: result.data.hidden };
+  // Meta only returns user for comments by the app user. Its ID may be app-scoped.
+  return {
+    body: result.data.text,
+    hidden: result.data.hidden,
+    ...(result.data.user ? { owner: true } : {}),
+  };
 }
 
 const replyReceipt = z.object({
@@ -189,5 +195,7 @@ export async function writeInstagramComment(
   const verified = await inspectInstagramComment(credentials, target, mediaId, commentId).catch(
     () => null,
   );
-  return verified?.hidden === hide ? { status: "sent", externalId: null } : { status: "unknown" };
+  return verified?.hidden === hide && !(hide && verified.owner)
+    ? { status: "sent", externalId: null }
+    : { status: "unknown" };
 }
