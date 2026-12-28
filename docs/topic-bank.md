@@ -143,3 +143,5 @@ reloading Inbox.
 The workspace export includes the identifiers connecting a topic to a
 message in `inboxTopicLinks`. The original message remains in the normal
 Inbox export. The link does not duplicate its text or the sender's username.
+
+![Editing a copper glaze topic from an Instagram question on mobile](examples/instagram-carousel/inbox-topic.png)
