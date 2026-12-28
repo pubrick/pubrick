@@ -554,6 +554,7 @@ export class MetaConnectionsRepository {
             connectionApplicationId: runtime.application.clientId,
             connectionAccount: connection.account,
             connectionScopes: connection.credentials.scopes,
+            instagramActionsEnabled: false,
             ...(runtime.provider === "instagram_native" &&
               !hasInstagramInsightsScope(connection.credentials.scopes) && {
                 metricsAutoRefresh: false,
@@ -639,6 +640,7 @@ export class MetaConnectionsRepository {
         .update(schema.channels)
         .set({
           credentialsEncrypted: null,
+          instagramActionsEnabled: false,
           metricsAutoRefresh: false,
           connectionGeneration: sql`${schema.channels.connectionGeneration} + 1`,
           connectionDisconnectedAt: await this.clock(tx),

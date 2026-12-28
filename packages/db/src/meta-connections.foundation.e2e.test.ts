@@ -155,11 +155,10 @@ describe.skipIf(!baseUrl)(
 
     async function legacyRows(): Promise<unknown[]> {
       return [
-        // The only new predecessor field is nullable application lineage. Compare
-        // every prior column, not a hand-picked subset of preserved credentials.
+        // Compare every predecessor column and require new Instagram writes to stay off.
         (
           await pool.query(
-            "SELECT to_jsonb(c) - 'connection_application_id' - 'linkedin_insights_enabled' AS row FROM channels c WHERE org_id=$1 ORDER BY id",
+            "SELECT (to_jsonb(c) - 'connection_application_id' - 'linkedin_insights_enabled') || jsonb_build_object('instagram_actions_enabled', CASE WHEN to_jsonb(c) ? 'instagram_actions_enabled' THEN to_jsonb(c)->'instagram_actions_enabled' ELSE 'false'::jsonb END) AS row FROM channels c WHERE org_id=$1 ORDER BY id",
             [oldOrgId],
           )
         ).rows,

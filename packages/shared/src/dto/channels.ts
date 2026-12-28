@@ -206,15 +206,25 @@ export const channelUpdateSchema = z
     credentials: credentialsBag.optional(),
     metricsAutoRefresh: z.boolean().optional(),
     linkedinInsightsEnabled: z.boolean().optional(),
+    instagramActionsEnabled: z.boolean().optional(),
+    expectedGeneration: z.number().int().positive().max(2147483647).optional(),
   })
   .refine(
     (o) =>
       o.name !== undefined ||
       o.credentials !== undefined ||
       o.metricsAutoRefresh !== undefined ||
-      o.linkedinInsightsEnabled !== undefined,
+      o.linkedinInsightsEnabled !== undefined ||
+      o.instagramActionsEnabled !== undefined,
     {
       message: "provide a channel setting",
     },
+  )
+  .refine(
+    (o) =>
+      o.instagramActionsEnabled === undefined
+        ? o.expectedGeneration === undefined
+        : o.expectedGeneration !== undefined && Object.keys(o).length === 2,
+    { message: "Instagram actions require a separate update for the current connection" },
   );
 export type ChannelUpdate = z.infer<typeof channelUpdateSchema>;

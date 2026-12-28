@@ -35,7 +35,7 @@ The open-source and hosted editions share these milestones. Publish English-firs
 
 ## Instagram comments in the brand Inbox
 
-The [read-only workflow](instagram-inbox.md) covers confirmed photos,
+The [Inbox workflow](instagram-inbox.md) covers confirmed photos,
 carousels and Reels. Editors can start from Analytics or Inbox, resolve a
 discussion and see it reopen on collection of new text. Optional comment
 access is separate from Insights. [Telegram discussions](telegram-inbox.md)
@@ -43,12 +43,16 @@ retain their own account and reply controls.
 
 Local evidence covers overlapping pages, expired access, an account change
 during collection, workspace and brand separation, and mobile triage after
-a reload. The browser fixture uses a saved comment without a live token.
+a reload. Replies and reversible moderation require a separate channel
+switch. Local scenarios cover review, cancel, send, hide, restore, revoked
+permissions and uncertain outcomes. The browser fixture uses a saved
+comment and simulated receipts without a live token.
 
 **Next validation** — compare the saved text and time with a known comment
 on an authorized professional account. Repeat the read and check that a new
-comment reopens the resolved discussion. Keep Instagram replies, moderation
-and direct messages deferred until the live read is verified.
+comment reopens the resolved discussion. After the live read, verify
+separately authorized actions on test content. Permanent
+deletion, automation and direct messages remain outside this milestone.
 
 ## How we decide what is ready before we have users
 

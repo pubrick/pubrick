@@ -1964,7 +1964,10 @@
     "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version.",
     "visual_series_changed": "The post or a selected format has changed. Reopen the series to use the latest version.",
     "inbox_instagram_access": "Reconnect Instagram with comment access in the brand settings.",
-    "inbox_instagram_failed": "Instagram could not return comments. Refresh the latest comments or check the connection."
+    "inbox_instagram_failed": "Instagram could not complete this request. Reload the discussion and check the connection.",
+    "inbox_instagram_disabled": "An owner or admin can allow replies and moderation in Channels.",
+    "inbox_instagram_pending": "The outcome is still uncertain. Reload the discussion and check Instagram before acting again.",
+    "inbox_instagram_owner": "Instagram keeps your account’s own comments visible. Choose another comment."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -3714,14 +3717,51 @@
     "instagramSettings": "Instagram settings",
     "instagramSetup": "To collect new comments, reconnect Instagram with comment access.",
     "instagramReadOnly": "Instagram · Read-only. Marking a discussion read or resolved only changes its status in Pubrick.",
-    "instagramBounded": "Up to {limit} top-level comments per request. Replies and deletions are not tracked.",
+    "instagramBounded": "Up to {limit} top-level comments per request. Replies and deletions are not collected.",
     "instagramTruncated": "Long comment shortened. Read the full text in Instagram.",
     "openComments": "Open comments",
     "collectComments": "Collect comments",
     "instagramHint": "Comment access is optional and can be enabled in Channels.",
     "markCommentsRead": "Mark comments as read",
     "noComments": "No text comments collected yet.",
-    "instagramManager": "Ask an owner or admin to enable Instagram comment access."
+    "instagramManager": "Ask an owner or admin to enable Instagram comment access.",
+    "instagramActive": "Instagram · Reply publicly or moderate comments as {sender}.",
+    "instagramCollectVisibility": "Collect comments to check whether this comment is hidden.",
+    "instagramHidden": "Hidden",
+    "instagramAction": {
+      "reply": "Reply",
+      "hide": "Hide",
+      "show": "Show"
+    },
+    "instagramLatest": "Latest action · {action}",
+    "instagramStatus": {
+      "sending": "In progress",
+      "unknown": "Outcome unknown",
+      "sent": "Instagram confirmed",
+      "failed": "Failed",
+      "confirmed_sent": "Marked as applied",
+      "confirmed_not_sent": "Marked as not applied"
+    },
+    "instagramReviewOutcome": "Review outcome",
+    "instagramInvalid": "Check the reply text and reload the discussion before reviewing again.",
+    "instagramError": "Could not confirm the result. Reload the discussion and check Instagram before acting again.",
+    "instagramRepeat": "This reply was already sent.",
+    "instagramDiscard": "Discard reply",
+    "instagramConfirmHide": "Hide this comment?",
+    "instagramConfirmShow": "Show this comment?",
+    "instagramNotApplied": "Not applied",
+    "instagramApplied": "Applied",
+    "instagramInspect": "Check the result of “{action}” in Instagram from this account. Your choice only records the outcome in Pubrick.",
+    "instagramInspected": "I checked this comment in Instagram.",
+    "instagramEffect": {
+      "reply": "Your reply will be public on Instagram.",
+      "hide": "Hide this comment on Instagram. You can show it again later.",
+      "show": "Make this comment visible again on Instagram."
+    },
+    "instagramReplyId": "Instagram reply ID · {id}",
+    "instagramContradiction": "Instagram returned a reply ID after this reply was marked as absent. Check the post before replying again.",
+    "instagramReload": "Reload the saved discussion before taking another action on this comment.",
+    "instagramCollectAgain": "Collect comments to see the latest text and visibility."
   },
   "MetaConnections": {
     "insights": "Instagram permissions",
@@ -3774,8 +3814,11 @@
     "reloadRequired": "Reload this channel to read its current connection.",
     "reload": "Reload channel",
     "requestComments": "Read comments in Inbox",
-    "commentsHint": "Optional. Instagram asks to manage comments. Pubrick only reads them when you choose a post.",
-    "commentsGranted": "Comment access granted"
+    "commentsHint": "Optional. Instagram requests permission to manage comments. Replies and moderation stay off until you allow them separately.",
+    "commentsGranted": "Comment access granted",
+    "allowActions": "Allow replies and moderation",
+    "disableActions": "Disable replies and moderation",
+    "actionsHint": "Owners, admins, members and editors with brand access can reply publicly, hide comments and show them again. Reconnecting turns this off."
   },
   "MetaPreparations": {
     "title": "Meta preparation",

@@ -7,6 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Review and send an Instagram reply or hide and restore a comment from
+  [Inbox](docs/instagram-inbox.md#reply-and-moderate). Owners and admins can
+  enable these actions per account. A saved receipt helps the team check
+  uncertain outcomes without automatically repeating the action.
+
 - Collect top-level [Instagram comments](docs/instagram-inbox.md) on demand
   for directly published photos, carousels and Reels. Open saved discussions
   from Analytics and mark them read or resolved alongside Telegram in Inbox.

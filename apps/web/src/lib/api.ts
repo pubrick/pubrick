@@ -125,6 +125,9 @@ export class ApiError extends Error {
 const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   inbox_account_unavailable: "inbox_account_unavailable",
   inbox_instagram_access: "inbox_instagram_access",
+  inbox_instagram_disabled: "inbox_instagram_disabled",
+  inbox_instagram_pending: "inbox_instagram_pending",
+  inbox_instagram_owner: "inbox_instagram_owner",
   inbox_instagram_failed: "inbox_instagram_failed",
   inbox_target_changed: "inbox_target_changed",
   inbox_message_changed: "inbox_message_changed",
@@ -550,6 +553,8 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
         code &&
         ((HOSTED_ERROR_CODES as readonly string[]).includes(code) ||
           code === "batch_review_authority_changed" ||
+          code === "inbox_instagram_disabled" ||
+          code === "inbox_instagram_access" ||
           code === "meta_authority_changed" ||
           code === "meta_preparation_authority_changed")
       ) {

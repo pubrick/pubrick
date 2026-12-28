@@ -25,9 +25,15 @@ import { db } from "../db";
 import { env, metaApplications } from "../env";
 import { holdOrganization } from "../organization-lock";
 import { currentRequestAuthority } from "../request-authority";
-import { authorizeRequestActor } from "../request-authority-admission";
-import { authorizeTelegramSessionActor } from "../telegram-decisions/telegram-session-actor";
 import { InboxTransport } from "./inbox.transport";
+import {
+  actor,
+  assertSessionCurrent,
+  claimPublication,
+  databaseNow,
+  messageFingerprint,
+} from "./inbox-authority";
+import { instagramReceipts } from "./instagram-actions";
 import {
   commentsGrant,
   eligibleInstagramReceipt,
@@ -118,6 +124,7 @@ const MESSAGE_COLUMNS = {
   conversationId: messages.conversationId,
   instagramCommentId: messages.instagramCommentId,
   instagramUsername: messages.instagramUsername,
+  instagramHidden: messages.instagramHidden,
   firstCollectionRevision: messages.firstCollectionRevision,
   providerMessageId: messages.providerMessageId,
   body: messages.body,
@@ -187,22 +194,6 @@ function conversationDto(row: Conversation): InboxConversationDto {
     collectionError: row.collectionError,
   };
 }
-function messageFingerprint(row: Message) {
-  return digest(
-    JSON.stringify([
-      row.orgId,
-      row.brandId,
-      row.conversationId,
-      row.id,
-      row.providerMessageId,
-      row.revision,
-      row.body,
-      row.bodyTruncated,
-      row.publishedAt.toISOString(),
-      row.editedAt?.toISOString() ?? null,
-    ]),
-  );
-}
 function messageDto(row: Message) {
   return {
     id: row.id,
@@ -240,36 +231,6 @@ function replyDto(
       ["sending", "unknown"].includes(row.status) &&
       now.getTime() >= row.createdAt.getTime() + SETTLEMENT_GRACE_SECONDS * 1000,
   };
-}
-async function actor(tx: BillingTransaction, orgId: string, brandId: string) {
-  await holdOrganization(tx, orgId);
-  const userId = await authorizeTelegramSessionActor(tx, orgId);
-  const authority = currentRequestAuthority();
-  if (
-    authority?.kind !== "session" ||
-    authority.brandId !== brandId ||
-    !(await authorizeRequestActor(tx, orgId))
-  )
-    throw new ForbiddenException("Current brand permission is required");
-  return { userId, sessionId: authority.sessionId };
-}
-async function assertSessionCurrent(tx: BillingTransaction) {
-  const authority = currentRequestAuthority();
-  if (authority?.kind !== "session") throw new ForbiddenException("A current session is required");
-  const [current] = await tx
-    .select({ id: schema.session.id })
-    .from(schema.session)
-    .where(
-      and(
-        eq(schema.session.id, authority.sessionId),
-        sql`${schema.session.expiresAt} > clock_timestamp()`,
-      ),
-    );
-  if (!current) throw new ForbiddenException("Session expired");
-}
-async function databaseNow(tx: BillingTransaction) {
-  const result = await tx.execute<{ now: Date }>(sql`select clock_timestamp() as now`);
-  return new Date(requiredRow(result.rows[0]).now);
 }
 async function account(tx: BillingTransaction, orgId: string) {
   const [row] = await tx
@@ -522,7 +483,13 @@ export class InboxRepository {
     const visible = rows.slice(0, INBOX_PAGE_SIZE);
     const last = visible.at(-1);
     return {
-      rows: visible.map(messageDto),
+      rows: await instagramReceipts(
+        tx,
+        orgId,
+        brandId,
+        row.id,
+        visible.map((m) => ({ ...messageDto(m), hidden: m.instagramHidden })),
+      ),
       nextCursor:
         rows.length > INBOX_PAGE_SIZE && last
           ? encode({ scope: expected, window, at: last.publishedAt.toISOString(), id: last.id })
@@ -573,6 +540,18 @@ export class InboxRepository {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
       const row = await lockedConversation(tx, orgId, brandId, id);
+      const authority = currentRequestAuthority();
+      const roles = await tx
+        .select({ role: schema.member.role })
+        .from(schema.member)
+        .where(
+          and(
+            eq(schema.member.organizationId, orgId),
+            eq(schema.member.userId, authority?.kind === "session" ? authority.userId : ""),
+          ),
+        );
+      const role = roles.map((member) => member.role).join(",");
+      const canReply = hasOrganizationRole(role, ["owner", "admin", "member", "editor"]);
       if (row.instagramMediaId) {
         const current = await instagramPublication(orgId, tx, brandId, row.publicationId, false);
         const available =
@@ -586,6 +565,14 @@ export class InboxRepository {
           },
           messages: await this.instagramMessages(tx, orgId, brandId, row),
           replies: [],
+          instagram: {
+            senderLabel: current?.sender?.replace(/^@/, "") || null,
+            generation: current?.generation ?? 0,
+            enabled: !!current?.enabled,
+            editor: canReply,
+            canAct:
+              canReply && available && !!current?.allowed && !!current.enabled && !!current.sender,
+          },
           applicationConfigured: Boolean(metaApplications.instagram_native),
           accountConnected: !!current?.cipher,
           publicationAvailable: available,
@@ -610,18 +597,6 @@ export class InboxRepository {
         .select({ id: schema.telegramSourceAccounts.orgId })
         .from(schema.telegramSourceAccounts)
         .where(eq(schema.telegramSourceAccounts.orgId, orgId));
-      const authority = currentRequestAuthority();
-      const roles = await tx
-        .select({ role: schema.member.role })
-        .from(schema.member)
-        .where(
-          and(
-            eq(schema.member.organizationId, orgId),
-            eq(schema.member.userId, authority?.kind === "session" ? authority.userId : ""),
-          ),
-        );
-      const role = roles.map((member) => member.role).join(",");
-      const canReply = hasOrganizationRole(role, ["owner", "admin", "member", "editor"]);
       const [live] = await tx
         .select({ id: schema.publications.id })
         .from(schema.publications)
@@ -728,28 +703,7 @@ export class InboxRepository {
             publication: await livePublication(tx, orgId, brandId, publicationId),
             connected: await account(tx, orgId),
           };
-      const id = randomUUID();
-      const [claim] = await tx
-        .insert(collections)
-        .values({
-          id,
-          orgId,
-          brandId,
-          publicationId,
-          expiresAt: sql`clock_timestamp() + interval '30 seconds'`,
-        })
-        .onConflictDoUpdate({
-          target: collections.publicationId,
-          set: { id, expiresAt: sql`clock_timestamp() + interval '30 seconds'` },
-          setWhere: and(
-            eq(collections.orgId, orgId),
-            eq(collections.brandId, brandId),
-            sql`${collections.expiresAt} <= clock_timestamp()`,
-          ),
-        })
-        .returning({ id: collections.id });
-      if (!claim)
-        throw conflict("inbox_collection_busy", "A discussion collection is already in progress");
+      const id = await claimPublication(tx, orgId, brandId, publicationId);
       const row = older ? await lockedConversation(tx, orgId, brandId, older.conversationId) : null;
       if (
         row &&

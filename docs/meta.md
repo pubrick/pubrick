@@ -69,6 +69,14 @@ For [Instagram comments in Inbox](instagram-inbox.md), enable
 access level required for the accounts you serve. Owners and admins can
 select **Read comments in Inbox** independently of Insights.
 
+The channel starts in read-only mode. Migration `0147` adds a disabled
+switch for replies and moderation, nullable comment visibility and durable
+action receipts. Drain older API instances before enabling actions. The
+new unique index on messages can take time on large workspaces. Recollect
+comments to get their visibility. For rollback, disable actions, finish
+or reconcile in-flight operations, and preserve the receipt table. Restore
+a compatible API and web build together.
+
 When upgrading, drain every older API instance and finish all in-flight
 OAuth callbacks before starting the first new API instance. An older callback
 can otherwise restore permissions that the account owner did not request.

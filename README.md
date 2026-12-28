@@ -39,6 +39,7 @@ through one expiring link. With optional [Instagram Insights](docs/publication-r
 compare photos, carousels and Reels, copy a period report and start a new brief from the source.
 The brand Inbox brings [Instagram comments](docs/instagram-inbox.md) and
 [public Telegram discussions](docs/telegram-inbox.md) together for team triage.
+Enable public replies and reversible moderation per Instagram account.
 [Plan a series](docs/examples/instagram-carousel/README.md#plan-four-formats-from-one-post) from a saved post. Arrange photos and short excerpts once, then edit the Instagram carousel, Reel, Stories and LinkedIn PDF independently.
 A saved Instagram carousel can become a [separately approved LinkedIn PDF](docs/linkedin.md#prepare-a-pdf-carousel) for guest review, manual download or direct Page publication.
 [Page analytics](docs/publication-results.md#linkedin-page-analytics) are opt-in.

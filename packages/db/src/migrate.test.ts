@@ -195,6 +195,9 @@ const ZONED_COLUMNS = [
   "inbox_conversations.collected_at",
   "inbox_conversations.created_at",
   "inbox_conversations.last_activity_at",
+  "inbox_instagram_actions.created_at",
+  "inbox_instagram_actions.finished_at",
+  "inbox_instagram_actions.resolved_at",
   "inbox_messages.edited_at",
   "inbox_messages.published_at",
   "inbox_replies.created_at",
@@ -405,7 +408,17 @@ const PINNED_COLUMNS: ReadonlyArray<{ table: string; column: string; bogus: stri
  * declares itself, so the count stays a count of something rather than a
  * number two lists happen to have summed to once.
  */
+// These columns postdate the seed. Verify the validated constraints by name after upgrade.
+const INSTAGRAM_ACTION_CHECKS = [
+  "channels_instagram_actions_check",
+  "inbox_instagram_actions_status_check",
+  "inbox_instagram_actions_action_check",
+  "inbox_instagram_action_input_check",
+  "inbox_instagram_action_outcome_check",
+  "inbox_instagram_visibility_check",
+] as const;
 const NON_ENUM_CHECKS = [
+  ...INSTAGRAM_ACTION_CHECKS,
   "adaptations_instagram_publication_check",
   "instagram_studios_revision_check",
   "instagram_studios_caption_check",
@@ -1002,7 +1015,9 @@ function expectNoRowRewritten(
           }
           if (
             table === "channels" &&
-            (key === "metrics_auto_refresh" || key === "linkedin_insights_enabled")
+            (key === "metrics_auto_refresh" ||
+              key === "linkedin_insights_enabled" ||
+              key === "instagram_actions_enabled")
           ) {
             return afterRow[key] !== false;
           }
@@ -3298,7 +3313,7 @@ describe.skipIf(!url)("runMigrations", () => {
       const after = new pg.Pool({ connectionString: fresh.url, max: 1 });
       const rows = await snapshotRows(after);
       const constraints = await after.query(
-        "SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
+        "SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE '%\\_check' AND connamespace = 'public'::regnamespace",
       );
       const index = await after.query(
         "SELECT indexdef FROM pg_indexes WHERE indexname = 'adaptations_one_live_per_item_channel'",
@@ -3310,6 +3325,11 @@ describe.skipIf(!url)("runMigrations", () => {
       // Every enum pin PLUS every non-enum check — see `NON_ENUM_CHECKS` for
       // why this is not simply `PINNED_COLUMNS.length` any more.
       expect(constraints.rows).toHaveLength(PINNED_COLUMNS.length + NON_ENUM_CHECKS.length);
+      expect(constraints.rows).toEqual(
+        expect.arrayContaining(
+          INSTAGRAM_ACTION_CHECKS.map((conname) => ({ conname, convalidated: true })),
+        ),
+      );
       expect(index.rows[0]?.indexdef).toContain("WHERE (status <> 'published'::text)");
     } finally {
       await fs.rm(before, { recursive: true, force: true });

@@ -248,6 +248,18 @@ it("exports normalized inbox data and reply evidence without private sender proo
   expect(WORKSPACE_EXPORT_TABLES.find((entry) => entry.key === "inboxMessages")?.fields).toContain(
     "instagramCommentId",
   );
+  const action = WORKSPACE_EXPORT_TABLES.find((entry) => entry.key === "inboxInstagramActions");
+  expect(action?.fields).toEqual(
+    expect.arrayContaining([
+      "commentId",
+      "body",
+      "senderLabel",
+      "status",
+      "externalId",
+      "resolvedBy",
+    ]),
+  );
+  expect(action?.fields).not.toContain("operationKey");
   expect(WORKSPACE_EXPORT_OMISSIONS.inboxSenderPreviews).toBeDefined();
   expect(WORKSPACE_EXPORT_OMISSIONS.inboxCollectionClaims).toBeDefined();
 });

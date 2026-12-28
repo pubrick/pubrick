@@ -840,10 +840,15 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
     expect((await stored(value, body.channelId)).scopes).toBe(
       `${basic.credentials.scopes} ${comment}`,
     );
+    await direct.db
+      .update(schema.channels)
+      .set({ instagramActionsEnabled: true })
+      .where(eq(schema.channels.id, body.channelId));
     const both = await begin(value, provider, body.channelId, 1, true, true);
     connect.mockResolvedValueOnce(structuredClone(full));
     await complete(value, both);
     expect((await stored(value, body.channelId)).scopes).toBe(full.credentials.scopes);
+    expect((await channels(value))[0]).toMatchObject({ instagramActionsEnabled: false });
     const last = await begin(value, provider, body.channelId, 2);
     connect.mockResolvedValueOnce(structuredClone(full));
     await complete(value, last);
