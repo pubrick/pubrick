@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Filter the [brand Inbox](docs/instagram-inbox.md#find-discussions-that-need-attention)
+  by platform, unread activity or pending outcomes. Find uncertain Instagram
+  actions and Telegram replies even after the team resolves a discussion.
+
 - Review and send an Instagram reply or hide and restore a comment from
   [Inbox](docs/instagram-inbox.md#reply-and-moderate). Owners and admins can
   enable these actions per account. A saved receipt helps the team check

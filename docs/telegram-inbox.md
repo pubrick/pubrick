@@ -32,7 +32,14 @@ IDs and increments revisions only when saved text/edit state changes. Existing
 `publication_comment_samples` and sampled AI analyses are not the inbox source
 of truth. Read/resolve revisions are shared team state, not per-person read flags.
 
-Server-side Open/Resolved/All filters run before paging. New collected discussion
+Choose **Telegram** in the platform list to focus on its discussions.
+**Unread** follows the shared team read status. **Pending** includes even
+resolved discussions when the outcome of a send is still unknown or the
+send is in progress. Open the discussion and choose **Go to pending reply**
+to jump to the receipt. An unsettled attempt stays first within the 50
+visible receipts. Return with **Back to inbox** to keep both filters.
+
+Platform and discussion filters run on the server before paging. New collected discussion
 activity sorts first. Append-only activity entries and a first-page high-water
 cursor bound subsequent pages to the same activity window. Refresh includes
 later collection activity; current read/resolve changes can affect filtered

@@ -48,6 +48,12 @@ switch. Local scenarios cover review, cancel, send, hide, restore, revoked
 permissions and uncertain outcomes. The browser fixture uses a saved
 comment and simulated receipts without a live token.
 
+The next Inbox milestone covers [team triage](instagram-inbox.md#find-discussions-that-need-attention).
+An editor finds unread comments by platform, checks a pending Instagram
+reply on a resolved post and returns to the same filtered list. The
+discussion stays resolved after inspection. For Telegram, the editor can
+jump to a pending send even when other receipts fill the history.
+
 **Next validation** — compare the saved text and time with a known comment
 on an authorized professional account. Repeat the read and check that a new
 comment reopens the resolved discussion. After the live read, verify
