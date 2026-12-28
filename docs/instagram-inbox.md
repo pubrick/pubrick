@@ -45,6 +45,8 @@ was confirmed. Select **Pending**, open the post and [check the outcome](#if-the
 After confirming the last outstanding action, return to **Resolved** to
 find the same discussion and its saved result.
 
+![The mobile Pending tab showing a resolved Instagram discussion with an unconfirmed outcome](examples/instagram-carousel/inbox-triage.png)
+
 ## Reply and moderate
 
 In the brand’s **Channels**, an owner or admin can choose **Allow replies
