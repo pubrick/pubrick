@@ -312,15 +312,13 @@ describe.skipIf(!url)("topic bank e2e", () => {
         latestCheckedAt: checkedAt.toISOString(),
       },
     });
-    await db
-      .insert(schema.topics)
-      .values(
-        Array.from({ length: 200 }, (_, i) => ({
-          orgId: owner.orgId,
-          brandId: brand.body.id,
-          title: `More recent ${i}`,
-        })),
-      );
+    await db.insert(schema.topics).values(
+      Array.from({ length: 200 }, (_, i) => ({
+        orgId: owner.orgId,
+        brandId: brand.body.id,
+        title: `More recent ${i}`,
+      })),
+    );
     const query = { brandId: brand.body.id, focusId: active.body.id };
     const focused = await owner.agent.get("/api/topics").query(query).expect(200);
     const outcomes = topicOutcomesDtoSchema.parse(
