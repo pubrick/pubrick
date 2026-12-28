@@ -2,17 +2,30 @@ import { randomUUID } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { schema } from "@pubrick/db";
-import { encodeContentCursor, publicationResultsPageSchema } from "@pubrick/shared";
+import {
+  encodeContentCursor,
+  encryptJson,
+  type FrozenMetaPublicationInput,
+  publicationResultsPageSchema,
+} from "@pubrick/shared";
 import { eq, sql } from "drizzle-orm";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const readInsights = vi.hoisted(() => vi.fn());
+vi.mock("@pubrick/integrations", async (original) => ({
+  ...(await original<typeof import("@pubrick/integrations")>()),
+  readInstagramMediaInsights: readInsights,
+}));
+vi.mock("../channels/meta-runtime-config", () => ({ metaRuntimeConfiguration: () => undefined }));
 const url = process.env.TEST_DATABASE_URL;
 const period = { from: "2026-09-01T00:00:00.000Z", to: "2026-10-01T00:00:00.000Z" };
 describe.skipIf(!url)("publication result cohorts", () => {
   let app: INestApplication;
   let db: typeof import("../db")["db"];
   beforeAll(async () => {
+    vi.stubEnv("INSTAGRAM_CLIENT_ID", "123456");
+    vi.stubEnv("INSTAGRAM_CLIENT_SECRET", "synthetic-app-secret");
     process.env.DATABASE_URL = url;
     db = (await import("../db")).db;
     const { AppModule } = await import("../app.module");
@@ -24,6 +37,7 @@ describe.skipIf(!url)("publication result cohorts", () => {
   });
   afterAll(async () => {
     await app?.close();
+    vi.unstubAllEnvs();
   });
   async function fixture() {
     const agent = request.agent(app.getHttpServer());
@@ -349,5 +363,266 @@ describe.skipIf(!url)("publication result cohorts", () => {
       .query({ ...period, to: "2026-09-14T00:00:00.000Z" })
       .expect(200);
     expect(empty.text.split("\n").filter(Boolean)).toHaveLength(1);
+  });
+  async function instagram(owner: Awaited<ReturnType<typeof fixture>>, granted = true) {
+    const channelId = randomUUID();
+    const expiresAt = new Date(Date.now() + 3600_000);
+    const scopes = `instagram_business_basic instagram_business_content_publish${granted ? " instagram_business_manage_insights" : ""}`;
+    await db.insert(schema.channels).values({
+      id: channelId,
+      orgId: owner.orgId,
+      brandId: owner.brandId,
+      platform: "instagram_native",
+      name: "Ceramics",
+      connectionTarget: "instagram:88",
+      connectionApplicationId: "123456",
+      connectionScopes: scopes,
+      connectionGeneration: 1,
+      connectionExpiresAt: expiresAt,
+      credentialsEncrypted: encryptJson(
+        {
+          accessToken: "private-fixture",
+          accountId: "88",
+          scopes,
+          expiresAt: expiresAt.toISOString(),
+        },
+        process.env.APP_ENCRYPTION_KEY ?? "",
+      ),
+    });
+    const add = async (format: "photo" | "carousel" | "reel", externalId: string) => {
+      const id = await receipt({ ...owner, channelId }, "2026-09-17T11:00:00Z");
+      const [row] = await db
+        .update(schema.publications)
+        .set({ externalId, externalUrl: null })
+        .where(eq(schema.publications.id, id))
+        .returning({ adaptationId: schema.publications.adaptationId });
+      if (!row?.adaptationId) throw new Error("Missing adaptation");
+      const [a] = await db
+        .select({ item: schema.adaptations.contentItemId })
+        .from(schema.adaptations)
+        .where(eq(schema.adaptations.id, row.adaptationId));
+      if (!a) throw new Error("Missing master");
+      const image = {
+        mediaId: randomUUID(),
+        mimeType: "image/jpeg" as const,
+        sha256: "a".repeat(64),
+        byteSize: 500,
+        width: 1080 as const,
+        height: 1350 as const,
+      };
+      const frozenInput: FrozenMetaPublicationInput = {
+        version: 1,
+        platform: "instagram_native",
+        text: "Saved",
+      };
+      if (format === "photo") frozenInput.image = image;
+      else if (format === "carousel")
+        frozenInput.instagramPublication = {
+          format,
+          revision: 1,
+          assets: [image, { ...image, mediaId: randomUUID() }],
+        };
+      else
+        frozenInput.instagramPublication = {
+          format,
+          revision: 1,
+          assets: [{ ...image, mimeType: "video/mp4", width: 720, height: 1280 }],
+        };
+      await db.insert(schema.metaPublicationStages).values({
+        orgId: owner.orgId,
+        brandId: owner.brandId,
+        contentItemId: a.item,
+        channelId,
+        adaptationId: row.adaptationId,
+        platform: "instagram_native",
+        target: "instagram:88",
+        phase: "published",
+        attempt: 1,
+        credentialGeneration: 1,
+        inputHash: "d".repeat(64),
+        frozenInput,
+        containerId: "456",
+        finalPublicationId: id,
+        externalId,
+        preparationDeadline: new Date(Date.now() + 3600_000),
+      });
+      return {
+        id,
+        itemId: a.item,
+        url: `/api/analytics/brands/${owner.brandId}/publications/${id}/refresh`,
+      };
+    };
+    return { add, channelId };
+  }
+
+  it("measures the final media once and compares all formats before pagination without sending secrets", async () => {
+    const owner = await fixture();
+    const { add, channelId } = await instagram(owner);
+    const carousel = await add("carousel", "901");
+    await add("photo", "902");
+    await add("reel", "903");
+    const result = async (limit = 10) =>
+      publicationResultsPageSchema.parse(
+        (
+          await owner.agent
+            .get(endpoint(owner))
+            .query({ ...period, limit, channelId })
+            .expect(200)
+        ).body,
+      );
+    const page = await result();
+    expect(page.rows.find((r) => r.id === carousel.id)).toMatchObject({
+      instagramFormat: "carousel",
+      insightsAccess: "granted",
+      sourceId: carousel.itemId,
+      canRefresh: true,
+    });
+    expect(page.channels[0]?.canCollectMetrics).toBe(true);
+    expect(JSON.stringify(page)).not.toMatch(/private-fixture|instagram_business|instagram:88/);
+    const other = await fixture();
+    await other.agent.post(carousel.url).expect(404);
+    expect(readInsights).not.toHaveBeenCalled();
+    readInsights.mockResolvedValueOnce({ views: 23, likes: 0, comments: null, shares: 4 });
+    const response = await owner.agent.post(carousel.url).expect(200);
+    expect(response.body).toMatchObject({
+      status: "available",
+      views: 23,
+      likes: 0,
+      comments: null,
+      shares: 4,
+      checkedAt: expect.any(String),
+    });
+    expect(readInsights).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: "88" }),
+      "instagram:88",
+      "901",
+    );
+    await owner.agent.post(carousel.url).expect(409);
+    expect(readInsights).toHaveBeenCalledTimes(1);
+    const after = await result(1);
+    expect(after.rows).toHaveLength(1);
+    expect(after.instagramFormats?.map((f) => f.format).sort()).toEqual([
+      "carousel",
+      "photo",
+      "reel",
+    ]);
+    expect(after.instagramFormats?.find((f) => f.format === "carousel")?.summary).toMatchObject({
+      publishedCount: 1,
+      measuredCount: 1,
+      totals: { views: 23, likes: 0, comments: null, shares: 4 },
+      observedCounts: { views: 1, likes: 1, comments: 0, shares: 1 },
+    });
+    const csv = await owner.agent
+      .get(`${endpoint(owner)}.csv`)
+      .query({ ...period, channelId })
+      .expect(200);
+    expect(csv.text).toContain("instagram_format");
+    expect(csv.text).toContain("carousel");
+    expect(csv.text).not.toContain("private-fixture");
+    await owner.agent
+      .patch(`/api/channels/${channelId}`)
+      .send({ metricsAutoRefresh: true })
+      .expect(200);
+    await db.delete(schema.channels).where(eq(schema.channels.id, channelId));
+    const archived = publicationResultsPageSchema.parse(
+      (await owner.agent.get(endpoint(owner)).query(period).expect(200)).body,
+    );
+    expect(archived.rows.find((r) => r.id === carousel.id)).toMatchObject({
+      instagramFormat: "carousel",
+      archived: true,
+      canRefresh: false,
+      metrics: { views: 23 },
+    });
+  });
+
+  it("uses an eligible original source, then the saved master if the original is removed", async () => {
+    const owner = await fixture();
+    const { add } = await instagram(owner);
+    const { itemId } = await add("reel", "929");
+    const { orgId, brandId } = owner;
+    const sourceId = randomUUID();
+    await db
+      .insert(schema.contentItems)
+      .values({ id: sourceId, orgId, brandId, body: "Private source material" });
+    const runId = randomUUID();
+    await db.execute(sql`insert into pipeline_runs (id,org_id,brand_id,input,status,content_item_id)
+      values (${runId},${orgId},${brandId},'{}','succeeded',${itemId})`);
+    await db.insert(schema.runSourceLineage).values({
+      orgId,
+      brandId,
+      derivedRunId: runId,
+      sourceContentId: sourceId,
+      sourceRevision: 1,
+      sourceDigest: "a".repeat(64),
+      sourceOrigin: "human",
+    });
+    const view = async () => {
+      const response = await owner.agent.get(endpoint(owner)).query(period).expect(200);
+      expect(response.text).not.toContain("Private source material");
+      return publicationResultsPageSchema.parse(response.body).rows[0];
+    };
+    expect((await view())?.sourceId).toBe(sourceId);
+    await db.delete(schema.contentItems).where(eq(schema.contentItems.id, sourceId));
+    expect((await view())?.sourceId).toBe(itemId);
+    for (const body of ["x".repeat(8001), "🎨".repeat(4001), "\n\t"]) {
+      await db.update(schema.contentItems).set({ body }).where(eq(schema.contentItems.id, itemId));
+      expect((await view())?.sourceId).toBeUndefined();
+    }
+  });
+
+  it("refuses publishing-only, expired or changed destinations and ambiguous receipts before claiming", async () => {
+    readInsights.mockClear();
+    const owner = await fixture();
+    const { add, channelId } = await instagram(owner, false);
+    const { id, url } = await add("photo", "904");
+    const view = async () =>
+      publicationResultsPageSchema.parse(
+        (await owner.agent.get(endpoint(owner)).query(period).expect(200)).body,
+      );
+    expect((await view()).rows[0]).toMatchObject({
+      canRefresh: false,
+      insightsAccess: "reconnect",
+    });
+    await owner.agent.post(url).expect(409);
+    await owner.agent
+      .patch(`/api/channels/${channelId}`)
+      .send({ metricsAutoRefresh: true })
+      .expect(400);
+    await db
+      .update(schema.channels)
+      .set({
+        connectionScopes: "instagram_business_basic instagram_business_manage_insights",
+        connectionExpiresAt: new Date(0),
+      })
+      .where(eq(schema.channels.id, channelId));
+    await owner.agent.post(url).expect(409);
+    await db
+      .update(schema.channels)
+      .set({
+        connectionTarget: "instagram:89",
+        connectionExpiresAt: new Date(Date.now() + 3600_000),
+      })
+      .where(eq(schema.channels.id, channelId));
+    await owner.agent.post(url).expect(409);
+    await db
+      .update(schema.channels)
+      .set({ connectionTarget: "instagram:88" })
+      .where(eq(schema.channels.id, channelId));
+    await db
+      .update(schema.publications)
+      .set({ externalId: "456" })
+      .where(eq(schema.publications.id, id));
+    expect((await view()).rows[0]).toMatchObject({
+      insightsAccess: "unavailable",
+      canRefresh: false,
+    });
+    await owner.agent.post(url).expect(409);
+    expect(readInsights).not.toHaveBeenCalled();
+    expect(
+      await db
+        .select({ status: schema.publicationMetrics.status })
+        .from(schema.publicationMetrics)
+        .where(eq(schema.publicationMetrics.publicationId, id)),
+    ).toEqual([]);
   });
 });

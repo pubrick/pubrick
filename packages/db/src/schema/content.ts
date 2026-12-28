@@ -59,7 +59,7 @@ export const channels = pgTable(
       .references(() => brands.id, { onDelete: "cascade" }),
     platform: text("platform", { enum: PLATFORM_IDS }).notNull(),
     name: text("name").notNull(),
-    /** Explicit per-channel opt-in. Only VK supports automatic metric reads. */
+    /** Explicit per-channel opt-in. Native Instagram also requires a separate Insights grant. */
     metricsAutoRefresh: boolean("metrics_auto_refresh").default(false).notNull(),
     postingTimezone: text("posting_timezone"),
     postingSlots: jsonb("posting_slots").$type<PostingSlot[]>().default([]).notNull(),
@@ -150,8 +150,8 @@ export const channels = pgTable(
       sql`${t.platform} in ('dzen', 'linkedin', 'threads', 'instagram_native', 'facebook_page') or ((${t.platform} in (${enumSqlLiterals(MANUAL_PLATFORM_IDS.filter((platform) => platform !== "dzen"))})) = (${t.credentialsEncrypted} is null))`,
     ),
     check(
-      "channels_metrics_auto_refresh_vk_check",
-      sql`not ${t.metricsAutoRefresh} or ${t.platform} = 'vk'`,
+      "channels_metrics_auto_refresh_platform_check",
+      sql`not ${t.metricsAutoRefresh} or ${t.platform} in ('vk', 'instagram_native')`,
     ),
   ],
 );

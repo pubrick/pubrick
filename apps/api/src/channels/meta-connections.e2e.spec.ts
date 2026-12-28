@@ -198,6 +198,7 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
     provider: MetaConnectionProvider = "threads",
     channelId?: string,
     expectedGeneration?: number,
+    requestInsights = false,
   ) {
     const response = await value.agent
       .post("/api/channels/meta/authorize")
@@ -207,6 +208,7 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
         name: "Studio connection",
         locale: "ru",
         ...(channelId ? { channelId, expectedGeneration } : {}),
+        ...(requestInsights && { requestInsights }),
       })
       .expect(200);
     const authorization = new URL(response.body.authorizationUrl);
@@ -814,6 +816,68 @@ describe.skipIf(!url)("Meta managed connections (real database, fixture provider
     expect((await first).status).toBe(200);
     expect(facebookVerify).toHaveBeenCalledOnce();
     expect(await channels(value)).toHaveLength(1);
+  });
+  it("binds Instagram Insights consent to the checked state and retains only granted access", async () => {
+    const value = await owner();
+    const provider = "instagram_native";
+    const started = await begin(value, provider, undefined, undefined, true);
+    const url = new URL(started.response.body.authorizationUrl);
+    expect(url.searchParams.get("scope")).toBe(
+      "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights",
+    );
+    // A provider can omit the optional grant. Publishing remains available.
+    const basic = grant(provider);
+    connect.mockResolvedValueOnce(basic);
+    const result = await complete(value, started);
+    const id = result.body.channelId;
+    const saved = await stored(value, id);
+    expect(saved.scopes).toBe(basic.credentials.scopes);
+    const full = {
+      ...basic,
+      credentials: {
+        ...basic.credentials,
+        scopes: `${basic.credentials.scopes} instagram_business_manage_insights`,
+      },
+    };
+    const enabled = await begin(value, provider, id, 1, true);
+    connect.mockResolvedValueOnce(full);
+    await complete(value, enabled);
+    const granted = await stored(value, id);
+    expect(granted.scopes).toBe(full.credentials.scopes);
+    expect(decryptJson(granted.ciphertext as string, key)).toMatchObject(full.credentials);
+    expect((await channels(value))[0]).toMatchObject({ metricsAutoRefresh: false });
+    await direct.db
+      .update(schema.channels)
+      .set({ metricsAutoRefresh: true })
+      .where(and(eq(schema.channels.id, id), eq(schema.channels.orgId, value.orgId)));
+    const limited = await begin(value, provider, id, 2);
+    expect(new URL(limited.response.body.authorizationUrl).searchParams.get("scope")).not.toContain(
+      "insights",
+    );
+    await complete(
+      value,
+      { provider, parameters: `state=ig_insights_${limited.state}&code=synthetic-code` },
+      409,
+    );
+    // Meta can return a previously approved permission even after a publishing-only request.
+    connect.mockResolvedValueOnce(full);
+    await complete(value, limited);
+    const reconnected = await stored(value, id);
+    expect(reconnected.scopes).toBe(basic.credentials.scopes);
+    expect(decryptJson(reconnected.ciphertext as string, key)).toMatchObject(basic.credentials);
+    expect((await channels(value))[0]).toMatchObject({ metricsAutoRefresh: false });
+    const again = await begin(value, provider, id, 3, true);
+    connect.mockResolvedValueOnce(full);
+    await complete(value, again);
+    await direct.db
+      .update(schema.channels)
+      .set({ metricsAutoRefresh: true })
+      .where(and(eq(schema.channels.id, id), eq(schema.channels.orgId, value.orgId)));
+    await value.agent
+      .post(`/api/channels/meta/${id}/disconnect`)
+      .send({ expectedGeneration: 4 })
+      .expect(204);
+    expect((await channels(value))[0]).toMatchObject({ metricsAutoRefresh: false });
   });
   it("preserves one immutable reconnect destination and refuses a disconnect race", async () => {
     const value = await connected();

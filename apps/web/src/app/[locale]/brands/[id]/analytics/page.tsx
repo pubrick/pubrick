@@ -6,7 +6,7 @@ import type {
   PublicationCommentsDto,
   PublicationResultRow,
 } from "@pubrick/shared";
-import { hasOrganizationRole } from "@pubrick/shared";
+import { hasOrganizationRole, isOrganizationManager } from "@pubrick/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -278,8 +278,6 @@ export default function BrandAnalyticsPage({ params }: { params: Promise<{ id: s
     >
       <div className="space-y-6">
         <p className="text-sm text-fg-secondary">{t("intro")}</p>
-        <AutoReplies brandId={id} readOnly={!canManageAnalytics} />
-        <PaidReplyBrandSettings brandId={id} kind="publication" />
         <Segmented
           options={PERIODS.map((value) => ({
             value: String(value),
@@ -288,6 +286,14 @@ export default function BrandAnalyticsPage({ params }: { params: Promise<{ id: s
           value={String(days)}
           onChange={(value) => setDays(Number(value) as Period)}
         />
+        <PublicationResults
+          brandId={id}
+          days={days}
+          canManage={canManageAnalytics}
+          canReconnect={isOrganizationManager(role)}
+          onComments={openComments}
+        />
+
         <BrandOverview brandId={id} days={days} />
         <GenerationOrigins brandId={id} days={days} />
         {error && (
@@ -298,12 +304,8 @@ export default function BrandAnalyticsPage({ params }: { params: Promise<{ id: s
             </Button>
           </div>
         )}
-        <PublicationResults
-          brandId={id}
-          days={days}
-          canManage={canManageAnalytics}
-          onComments={openComments}
-        />
+        <AutoReplies brandId={id} readOnly={!canManageAnalytics} />
+        <PaidReplyBrandSettings brandId={id} kind="publication" />
       </div>
       <Modal
         open={commentTarget !== null}

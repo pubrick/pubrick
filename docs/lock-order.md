@@ -133,6 +133,16 @@ snapshot or slot from arriving after cleanup; the subsequent brand cascade can
 delete its media while direct media deletion remains blocked by the
 slot-to-media `NO ACTION` foreign keys.
 
+Changing automatic Instagram metrics follows Meta connection admission. A
+nonlocking tenant lookup identifies the brand, then the write takes the
+organization admission mutex and organization lock, revalidates the session,
+takes the brand key-share lock and checks manager membership before taking
+the channel lock. No adaptation write follows. Manual and automatic Insights
+collection use a single conditional upsert on the observation row. Its
+foreign keys reference the organization and publication. The provider call
+runs after commit. The final update checks the claim timestamp, grant,
+connection generation and publication again without taking a channel lock.
+
 Telegram publication comment refresh takes an organization `FOR KEY SHARE`
 lock, then a brand `FOR KEY SHARE` lock before the live adaptation, channel,
 content item, and publication receipt in that order. It then claims its sample

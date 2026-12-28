@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasInstagramInsightsScope,
   metaAuthorizationCompletedSchema,
   metaAuthorizationStartSchema,
   metaPageSelectionSchema,
@@ -10,6 +11,24 @@ const channelId = "22222222-2222-4222-8222-222222222222";
 const requestId = "33333333-3333-4333-8333-333333333333";
 const start = { provider: "instagram_native", brandId, name: "Studio", locale: "en" };
 describe("Meta connection boundary", () => {
+  it("only requests insights for Instagram Login and recognizes exact, granted scopes", () => {
+    const intent = { ...start, requestInsights: true };
+    expect(metaAuthorizationStartSchema.parse(intent)).toEqual(intent);
+    expect(metaAuthorizationStartSchema.safeParse({ ...intent, provider: "threads" }).success).toBe(
+      false,
+    );
+    expect(
+      metaAuthorizationStartSchema.safeParse({ ...intent, provider: "facebook_page" }).success,
+    ).toBe(false);
+    expect(
+      metaAuthorizationStartSchema.safeParse({ ...intent, requestInsights: "yes" }).success,
+    ).toBe(false);
+    expect(
+      hasInstagramInsightsScope("instagram_business_basic instagram_business_manage_insights"),
+    ).toBe(true);
+    expect(hasInstagramInsightsScope("instagram_business_manage_insights_extra")).toBe(false);
+    expect(hasInstagramInsightsScope(null)).toBe(false);
+  });
   it("accepts new connections and generation-bound reconnection only", () => {
     expect(metaAuthorizationStartSchema.parse(start)).toEqual(start);
     const reconnect = { ...start, channelId, expectedGeneration: 0 };

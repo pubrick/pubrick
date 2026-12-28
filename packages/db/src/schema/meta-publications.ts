@@ -70,6 +70,9 @@ export const metaPublicationStages = pgTable(
       t.adaptationId,
       t.attempt,
     ),
+    index("meta_publication_stages_receipt_idx")
+      .on(t.orgId, t.finalPublicationId)
+      .where(sql`${t.finalPublicationId} is not null`),
     index("meta_publication_stages_recovery_idx").on(t.orgId, t.phase, t.updatedAt),
     index("meta_publication_stages_live_target_idx").on(t.orgId, t.adaptationId, t.phase),
     enumCheck("meta_publication_stages_platform_check", t.platform, META_STAGED_PLATFORM_IDS),

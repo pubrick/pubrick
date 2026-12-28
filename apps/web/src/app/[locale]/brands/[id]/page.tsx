@@ -4,6 +4,7 @@ import {
   type BrandLinkPolicy,
   DEFAULT_CAMPAIGN_TEMPLATE,
   DEFAULT_UTM,
+  hasInstagramInsightsScope,
   hasOrganizationRole,
   isAvailablePlatform,
   isManualPlatform,
@@ -28,7 +29,11 @@ import {
   LinkedInConnectionActions,
   LinkedInConnectionSummary,
 } from "@/components/linkedin-connection";
-import { MetaConnectionActions, MetaConnectionSummary } from "@/components/meta-connection";
+import {
+  InstagramInsightsChoice,
+  MetaConnectionActions,
+  MetaConnectionSummary,
+} from "@/components/meta-connection";
 import { PostingScheduleSettings } from "@/components/posting-schedule-settings";
 import { Advanced } from "@/components/ui/advanced";
 import { Button } from "@/components/ui/button";
@@ -189,6 +194,8 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
   const [linkedinAvailable, setLinkedinAvailable] = useState<boolean | null>(null);
   const [linkedinConfigurationError, setLinkedinConfigurationError] = useState<string | null>(null);
   const [linkedinConfigurationRetry, setLinkedinConfigurationRetry] = useState(0);
+  const [insightsBrandId, setInsightsBrandId] = useState<string | null>(null);
+  const requestInsights = platform === "instagram_native" && insightsBrandId === id;
   const [metaConfiguration, setMetaConfiguration] = useState<{
     brandId: string;
     providers: Record<MetaConnectionProvider, boolean>;
@@ -395,6 +402,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
       if (isMetaConnectionProvider(platform)) {
         const body = metaAuthorizationStartSchema.parse({
           provider: platform,
+          ...(requestInsights && { requestInsights }),
           brandId: id,
           name,
           locale,
@@ -928,6 +936,13 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
           {channels.map((c) => {
             const result = testResults[c.id];
             const health = c.health?.state ?? "unknown";
+            const instagramMetrics =
+              canManageAccess &&
+              c.platform === "instagram_native" &&
+              (c.metricsAutoRefresh ||
+                (c.connection?.state === "connected" &&
+                  hasInstagramInsightsScope(c.connection.scopes)));
+            const metricsLabel = instagramMetrics ? tm : t;
             return (
               <ListRow
                 key={c.id}
@@ -1009,7 +1024,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                             onChanged={loadChannels}
                           />
                         )}
-                        {c.platform === "vk" && (
+                        {(c.platform === "vk" || instagramMetrics) && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1017,10 +1032,10 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                             onClick={() => toggleMetrics(c)}
                             aria-label={
                               c.metricsAutoRefresh
-                                ? t("autoMetricsDisable")
-                                : t("autoMetricsEnable")
+                                ? metricsLabel("autoMetricsDisable")
+                                : metricsLabel("autoMetricsEnable")
                             }
-                            title={t("autoMetricsHint")}
+                            title={metricsLabel("autoMetricsHint")}
                           >
                             {c.metricsAutoRefresh ? t("autoMetricsOn") : t("autoMetricsOff")}
                           </Button>
@@ -1068,6 +1083,7 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                 value={platform}
                 onChange={(e) => {
                   setPlatform(e.target.value as PlatformId);
+                  setInsightsBrandId(null);
                   // Drop the previous platform's values: leftover keys would be
                   // submitted and encrypted alongside (or instead of) the ones
                   // this platform needs.
@@ -1188,6 +1204,13 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                   <p className="mt-2">{tm("unavailable")}</p>
                 ) : null}
               </div>
+            )}
+            {platform === "instagram_native" && canManageAccess && metaAvailable && (
+              <InstagramInsightsChoice
+                checked={requestInsights}
+                disabled={busy}
+                onChange={(enabled) => setInsightsBrandId(enabled ? id : null)}
+              />
             )}
             {isManualPlatform(platform) && (
               <p className="text-sm text-fg-secondary">

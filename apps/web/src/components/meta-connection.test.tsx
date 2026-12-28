@@ -85,6 +85,41 @@ describe("Meta managed connection controls", () => {
       expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     },
   );
+  it("requests insights explicitly on reconnect and discards changes after rotation", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockResolvedValue(
+      response(200, { provider: "instagram_native", authorizationUrl: "fixture" }),
+    );
+    const actions = (generation: number, scopes: string) => (
+      <MetaConnectionActions
+        brandId={brandId}
+        provider="instagram_native"
+        channel={{ ...channel, connection: { ...connection, generation, scopes } }}
+        onChanged={vi.fn()}
+      />
+    );
+    const view = render(actions(3, "instagram_business_basic"));
+    await user.click(screen.getByText(en.MetaConnections.insights));
+    const choice = () => screen.getByRole("checkbox", { name: en.MetaConnections.requestInsights });
+    expect(choice()).not.toBeChecked();
+    await user.click(choice());
+    await user.click(screen.getByRole("button", { name: en.MetaConnections.reconnect }));
+    const sent = JSON.parse(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body));
+    expect(sent).toEqual({
+      provider: "instagram_native",
+      brandId,
+      name: channel.name,
+      locale: "en",
+      channelId: id,
+      expectedGeneration: 3,
+      requestInsights: true,
+    });
+    expect(metaAuthorizationStartSchema.parse(sent)).toEqual(sent);
+    view.rerender(actions(4, "instagram_business_basic"));
+    expect(choice()).not.toBeChecked();
+    view.rerender(actions(5, "instagram_business_basic instagram_business_manage_insights"));
+    expect(choice()).toBeChecked();
+  });
   it("requires explicit confirmation and sends a generation-bound disconnect", async () => {
     vi.mocked(fetch).mockResolvedValue(response(204));
     const changed = vi.fn();

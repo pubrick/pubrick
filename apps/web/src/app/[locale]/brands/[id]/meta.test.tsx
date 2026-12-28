@@ -1,4 +1,5 @@
 import {
+  channelUpdateSchema,
   META_CONNECTION_PROVIDERS,
   metaAuthorizationStartSchema,
   refusalBody,
@@ -44,6 +45,8 @@ function install(
       const provider = JSON.parse(String(init?.body)).provider;
       return body(200, { provider, authorizationUrl: "fixture" });
     }
+    if (init?.method === "PATCH")
+      return body(200, { ...(channels[0] as object), ...JSON.parse(String(init.body)) });
     if (url.includes("/api/channels?brandId=")) return body(200, channels);
     if (url.endsWith(`/api/brands/${brandId}`)) return body(200, { id: brandId, name: "Writing" });
     return body(200, {});
@@ -89,6 +92,100 @@ describe("brand Meta OAuth entry", () => {
             ([url, init]) => String(url).endsWith("/api/channels") && init?.method === "POST",
           ),
       ).toBe(false);
+    },
+  );
+  it("opts into Instagram insights when connecting, without changing the publishing default", async () => {
+    install();
+    await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
+    const user = userEvent.setup();
+    const platform = screen.getByRole("combobox", { name: en.Channels.platformLabel });
+    await user.selectOptions(platform, "instagram_native");
+    await user.click(await screen.findByText(en.MetaConnections.insights));
+    const checkbox = screen.getByRole("checkbox", { name: en.MetaConnections.requestInsights });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    await user.type(screen.getByLabelText(en.Channels.namePlaceholder), "Pottery");
+    await user.click(screen.getByRole("button", { name: en.MetaConnections.connect }));
+    await waitFor(() => expect(openMetaAuthorization).toHaveBeenCalledOnce());
+    const sent = JSON.parse(
+      String(
+        vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/meta/authorize"))?.[1]
+          ?.body,
+      ),
+    );
+    expect(sent).toEqual({
+      provider: "instagram_native",
+      brandId,
+      name: "Pottery",
+      locale: "en",
+      requestInsights: true,
+    });
+    expect(metaAuthorizationStartSchema.parse(sent)).toEqual(sent);
+    await user.selectOptions(platform, "threads");
+    expect(screen.queryByText(en.MetaConnections.insights)).toBeNull();
+    await user.selectOptions(platform, "instagram_native");
+    await user.click(await screen.findByText(en.MetaConnections.insights));
+    expect(
+      screen.getByRole("checkbox", { name: en.MetaConnections.requestInsights }),
+    ).not.toBeChecked();
+  });
+  it.each([
+    ["connected", "instagram_business_manage_insights", "admin", true],
+    ["connected", "instagram_business_basic", "admin", false],
+    ["expired", "instagram_business_manage_insights", "admin", false],
+    ["expired", "instagram_business_manage_insights", "admin", false, true],
+    ["connected", "instagram_business_manage_insights", "member", false],
+  ] as const)(
+    "gates automatic Instagram refresh on %s, %s and %s",
+    async (state, scopes, role, enabled, active: boolean = false) => {
+      const id = "250b3665-6484-4c6f-bf08-6f8f9a96e544";
+      vi.mocked(authClient.useActiveOrganization).mockReturnValue({
+        data: { id: "test-org", members: [{ userId: "test-user", role }] },
+        isPending: false,
+      } as never);
+      install(undefined, [
+        {
+          id,
+          name: "Studio",
+          platform: "instagram_native",
+          metricsAutoRefresh: active,
+          connection: {
+            state,
+            generation: 1,
+            account: "Studio account",
+            scopes,
+            expiresAt: null,
+            connectedAt: null,
+            disconnectedAt: null,
+          },
+        },
+      ]);
+      await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
+      await screen.findByText("Studio account");
+      const toggle = screen.queryByRole("button", { name: en.MetaConnections.autoMetricsEnable });
+      if (!enabled) {
+        expect(toggle).not.toBeInTheDocument();
+        if (active) {
+          const disable = screen.getByRole("button", {
+            name: en.MetaConnections.autoMetricsDisable,
+          });
+          await userEvent.setup().click(disable);
+          await waitFor(() => expect(disable).not.toBeInTheDocument());
+        }
+        return;
+      }
+      expect(screen.getByText(en.MetaConnections.insightsGranted)).toBeVisible();
+      if (!toggle) throw new Error("Missing metrics control");
+      await userEvent.setup().click(toggle);
+      expect(
+        await screen.findByRole("button", { name: en.MetaConnections.autoMetricsDisable }),
+      ).toBeVisible();
+      const [url, init] =
+        vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "PATCH") ?? [];
+      expect(String(url)).toContain(`/api/channels/${id}`);
+      const sent = JSON.parse(String(init?.body));
+      expect(sent).toEqual({ metricsAutoRefresh: true });
+      expect(channelUpdateSchema.parse(sent)).toEqual(sent);
     },
   );
   it("reports configured-unavailable honestly and refuses any authorization write", async () => {

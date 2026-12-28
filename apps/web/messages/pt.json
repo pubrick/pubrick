@@ -3474,6 +3474,42 @@
     "backToBrands": "Abrir marcas"
   },
   "Results": {
+    "instagram": {
+      "title": "Instagram por formato",
+      "formats": {
+        "photo": "Fotos",
+        "carousel": "Carrosséis",
+        "reel": "Reels"
+      },
+      "scope": "Totais orgânicos acumulados do Instagram para publicações do período. As médias incluem apenas publicações com dados da métrica escolhida. O traço indica ausência de dados.",
+      "metric": "Métrica do Instagram",
+      "definitions": {
+        "views": "As visualizações contam quantas vezes a publicação foi exibida ou reproduzida. Repetições podem ser incluídas.",
+        "likes": "As curtidas contam os corações recebidos pela publicação.",
+        "comments": "Contam-se os comentários na publicação. Um carrossel conta como uma única publicação.",
+        "shares": "Os compartilhamentos indicam quantas vezes as pessoas compartilharam a publicação."
+      },
+      "average": "{metric} por publicação com dados",
+      "total": "Total",
+      "coverage": "{count} de {posts, plural, one {# publicação} other {# publicações}}",
+      "copy": "Copiar relatório",
+      "copied": "Relatório copiado",
+      "manualCopy": "Copie o relatório manualmente",
+      "allAccounts": "Todas as contas do Instagram",
+      "reportNote": "Totais orgânicos acumulados. Entre parênteses estão as publicações com dados de cada métrica e o total publicado. O traço indica ausência de dados.",
+      "stale": "Medições com mais de 24 horas: {count}",
+      "available": "Consulte abaixo as métricas mais recentes de cada publicação no Instagram.",
+      "reconnect": "Conectar o Instagram Insights em Canais",
+      "manager": "Peça ao proprietário ou a um administrador para reconectar o Instagram com acesso ao Insights.",
+      "unavailable": "Não é possível atualizar as métricas do Instagram desta publicação.",
+      "access": "É necessário acesso ao Instagram Insights",
+      "brief": "Novo briefing a partir da fonte",
+      "post": {
+        "photo": "Foto",
+        "carousel": "Carrossel",
+        "reel": "Reel"
+      }
+    },
     "title": "Resultados das publicações",
     "intro": "Compare registos de publicações confirmadas com os últimos contadores disponíveis.",
     "channel": "Canal",
@@ -3616,6 +3652,14 @@
     "read": "Lida"
   },
   "MetaConnections": {
+    "insights": "Estatísticas do Instagram",
+    "requestInsights": "Solicitar acesso às métricas das publicações",
+    "insightsHint": "O Instagram solicitará permissão ao conectar a conta. As atualizações automáticas são ativadas separadamente.",
+    "insightsGranted": "Permissão para estatísticas concedida",
+    "publishingOnly": "Apenas publicação",
+    "autoMetricsEnable": "Ativar métricas automáticas do Instagram",
+    "autoMetricsDisable": "Desativar métricas automáticas do Instagram",
+    "autoMetricsHint": "Verifica publicações recentes do Instagram a cada hora. Após uma leitura bem-sucedida, cada publicação é atualizada no máximo uma vez por dia.",
     "states": {
       "connected": "Conectado",
       "disconnected": "Desconectado",

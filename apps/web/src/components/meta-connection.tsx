@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  hasInstagramInsightsScope,
   type MetaConnection,
   type MetaConnectionProvider,
   metaAuthorizationStartSchema,
@@ -10,9 +11,37 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { api, apiVoid, errorMessage } from "@/lib/api";
 import { openMetaAuthorization } from "@/lib/meta-connections";
+import { Advanced } from "./ui/advanced";
 import { Button } from "./ui/button";
 import { Modal } from "./ui/modal";
 import { StatusBadge } from "./ui/status-badge";
+
+export function InstagramInsightsChoice({
+  checked,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  const t = useTranslations("MetaConnections");
+  return (
+    <Advanced label={t("insights")} dirty={checked} className="max-w-sm">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-fg">
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 accent-accent"
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        {t("requestInsights")}
+      </label>
+      <p className="text-sm text-fg-secondary">{t("insightsHint")}</p>
+    </Advanced>
+  );
+}
 
 export function MetaConnectionSummary({
   provider,
@@ -48,6 +77,11 @@ export function MetaConnectionSummary({
         </span>
       )}
       <span>{t(`capability.${provider}`)}</span>
+      {provider === "instagram_native" && connection?.state === "connected" && (
+        <span>
+          {t(hasInstagramInsightsScope(connection.scopes) ? "insightsGranted" : "publishingOnly")}
+        </span>
+      )}
     </span>
   );
 }
@@ -73,6 +107,15 @@ export function MetaConnectionActions({
   const generation = channel.connection?.generation;
   const mounted = useRef(true);
   const scope = `${brandId}/${provider}/${channel.id}/${generation}`;
+  const [insightsChoice, setInsightsChoice] = useState<{ scope: string; enabled: boolean } | null>(
+    null,
+  );
+  const requestInsights =
+    provider === "instagram_native" &&
+    (insightsChoice?.scope === scope
+      ? insightsChoice.enabled
+      : channel.connection?.state !== "disconnected" &&
+        hasInstagramInsightsScope(channel.connection?.scopes));
   const open = confirmationScope === scope;
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -96,6 +139,7 @@ export function MetaConnectionActions({
         brandId,
         name: channel.name,
         locale,
+        ...(requestInsights && { requestInsights }),
         channelId: channel.id,
         expectedGeneration: generation,
       });
@@ -137,6 +181,13 @@ export function MetaConnectionActions({
   }
   return (
     <>
+      {provider === "instagram_native" && generation !== undefined && (
+        <InstagramInsightsChoice
+          checked={requestInsights}
+          disabled={busy}
+          onChange={(enabled) => setInsightsChoice({ scope, enabled })}
+        />
+      )}
       <Button
         className="min-h-11"
         size="sm"

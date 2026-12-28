@@ -636,8 +636,8 @@ const NON_ENUM_CHECKS = [
   // 0022's: only the manual VC.ru channel may omit encrypted credentials.
   // The API e2e suite proves both accepted and refused channel shapes.
   "channels_credentials_mode_check",
-  // Automatic reads must remain a per-VK opt-in even for direct SQL writers.
-  "channels_metrics_auto_refresh_vk_check",
+  // Automatic metrics are restricted to VK and native Instagram channels.
+  "channels_metrics_auto_refresh_platform_check",
   // A cached verdict must identify when the platform was checked. A null
   // verdict may still carry the time of an inconclusive attempt for backoff.
   "channels_health_result_pair_check",
@@ -1284,6 +1284,37 @@ async function seedFanOuts(
 }
 
 describe.skipIf(!url)("runMigrations", () => {
+  it("requires explicit Instagram Insights consent after a publishing-only upgrade", async () => {
+    const fresh = await withFreshDatabase(url as string);
+    const before = await migrationsFolderBefore("0141_instagram_metrics");
+    const pool = new pg.Pool({ connectionString: fresh.url, max: 1 });
+    try {
+      await migrate(drizzle(pool), { migrationsFolder: before });
+      await pool.query(`
+        insert into organization (id,name,slug) values ('studio','Studio','studio');
+        insert into brands(org_id,name) values ('studio','Studio');
+        insert into channels(org_id,brand_id,platform,name,credentials_encrypted,connection_target,connection_application_id,connection_scopes)
+          select org_id,id,'instagram_native','Studio','untouched','instagram:123','123456',
+          'instagram_business_basic instagram_business_manage_insights instagram_business_content_publish' from brands;
+      `);
+      await runMigrations(fresh.url);
+      const result = await pool.query(
+        "select connection_scopes, credentials_encrypted, metrics_auto_refresh from channels",
+      );
+      expect(result.rows).toEqual([
+        {
+          connection_scopes: "instagram_business_basic instagram_business_content_publish",
+          credentials_encrypted: "untouched",
+          metrics_auto_refresh: false,
+        },
+      ]);
+    } finally {
+      await pool.end();
+      await fs.rm(before, { recursive: true, force: true });
+      await fresh.drop();
+    }
+  });
+
   it("widens API key scopes on a populated database without rewriting existing keys", async () => {
     const fresh = await withFreshDatabase(url as string);
     const before = await migrationsFolderBefore("0113_glossy_reptil");

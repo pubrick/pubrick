@@ -3,11 +3,16 @@ import { createServer, type Server } from "node:http";
 import { schema } from "@pubrick/db";
 import { encryptJson, VK_METRICS_QUEUE, type VkMetricsJob } from "@pubrick/shared";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const readInsights = vi.hoisted(() => vi.fn());
+vi.mock("@pubrick/integrations", async (original) => ({
+  ...(await original<typeof import("@pubrick/integrations")>()),
+  readInstagramMediaInsights: readInsights,
+}));
 const url = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!url)("automatic VK publication metrics", () => {
+describe.skipIf(!url)("automatic publication metrics", () => {
   let server: Server;
   let service: import("./metrics.service").MetricsService;
   let db: typeof import("../db")["db"];
@@ -43,6 +48,8 @@ describe.skipIf(!url)("automatic VK publication metrics", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Missing fake VK address");
+    vi.stubEnv("INSTAGRAM_CLIENT_ID", "123456");
+    vi.stubEnv("INSTAGRAM_CLIENT_SECRET", "synthetic-app-secret");
     process.env.DATABASE_URL = url;
     process.env.VK_API_BASE_URL = `http://127.0.0.1:${address.port}/method`;
     process.env.APP_ENCRYPTION_KEY = "6DGyBr9BbF2sVZmyO8dQ7HkNq1w4x5z6A7B8C9D0E1E=";
@@ -81,10 +88,11 @@ describe.skipIf(!url)("automatic VK publication metrics", () => {
     if (db) await db.delete(schema.organization).where(eq(schema.organization.id, orgId));
     if (db) await db.delete(schema.organization).where(eq(schema.organization.id, otherOrgId));
     if (pool) await pool.end();
+    vi.unstubAllEnvs();
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  async function addPublication(externalId: string): Promise<string> {
+  async function addPublication(externalId: string, destination = channelId): Promise<string> {
     const [item] = await db
       .insert(schema.contentItems)
       .values({ orgId, brandId, body: "Post", status: "published" })
@@ -92,12 +100,18 @@ describe.skipIf(!url)("automatic VK publication metrics", () => {
     if (!item) throw new Error("Missing item");
     const [adaptation] = await db
       .insert(schema.adaptations)
-      .values({ orgId, contentItemId: item.id, channelId, status: "published" })
+      .values({ orgId, contentItemId: item.id, channelId: destination, status: "published" })
       .returning({ id: schema.adaptations.id });
     if (!adaptation) throw new Error("Missing adaptation");
     const [publication] = await db
       .insert(schema.publications)
-      .values({ orgId, adaptationId: adaptation.id, channelId, status: "published", externalId })
+      .values({
+        orgId,
+        adaptationId: adaptation.id,
+        channelId: destination,
+        status: "published",
+        externalId,
+      })
       .returning({ id: schema.publications.id });
     if (!publication) throw new Error("Missing publication");
     return publication.id;
@@ -186,5 +200,120 @@ describe.skipIf(!url)("automatic VK publication metrics", () => {
       views: null,
     });
     expect(rows.find((row) => row.id === errorId)).toMatchObject({ status: "error", views: null });
+  });
+
+  it("only queues verified Instagram media and guards queued and in-flight observations", async () => {
+    const instagramId = randomUUID();
+    await db.insert(schema.channels).values({
+      id: instagramId,
+      orgId,
+      brandId,
+      platform: "instagram_native",
+      name: "Studio",
+      connectionTarget: "instagram:88",
+      connectionApplicationId: "123456",
+      connectionScopes: "instagram_business_basic instagram_business_manage_insights",
+      connectionGeneration: 1,
+      connectionExpiresAt: new Date(Date.now() + 3600_000),
+      credentialsEncrypted: encryptJson({ accountId: "88" }, process.env.APP_ENCRYPTION_KEY ?? ""),
+    });
+    const id = await addPublication("926", instagramId);
+    await addPublication("927", instagramId);
+    const [receipt] = await db
+      .select({
+        adaptationId: schema.adaptations.id,
+        contentItemId: schema.adaptations.contentItemId,
+      })
+      .from(schema.adaptations)
+      .innerJoin(schema.publications, eq(schema.publications.adaptationId, schema.adaptations.id))
+      .where(and(eq(schema.publications.orgId, orgId), eq(schema.publications.id, id)));
+    if (!receipt) throw new Error("Missing Instagram fixture");
+    await db.insert(schema.metaPublicationStages).values({
+      orgId,
+      brandId,
+      channelId: instagramId,
+      ...receipt,
+      platform: "instagram_native",
+      target: "instagram:88",
+      phase: "published",
+      attempt: 1,
+      credentialGeneration: 1,
+      inputHash: "d".repeat(64),
+      frozenInput: {
+        version: 1,
+        platform: "instagram_native",
+        text: "Photo",
+        image: {
+          mediaId: randomUUID(),
+          mimeType: "image/jpeg",
+          sha256: "a".repeat(64),
+          byteSize: 500,
+          width: 1080,
+          height: 1350,
+        },
+      },
+      containerId: "456",
+      finalPublicationId: id,
+      externalId: "926",
+      preparationDeadline: new Date(Date.now() + 3600_000),
+    });
+    const queued: VkMetricsJob[] = [];
+    const boss = {
+      send: async (_: string, payload: VkMetricsJob) => {
+        if (payload.channelId === instagramId) queued.push(payload);
+      },
+    } as unknown as Parameters<typeof service.scan>[0];
+    const toggle = async (enabled: boolean) =>
+      db
+        .update(schema.channels)
+        .set({ metricsAutoRefresh: enabled })
+        .where(eq(schema.channels.id, instagramId));
+    await service.scan(boss);
+    expect(queued).toEqual([]);
+    await toggle(true);
+    await service.scan(boss);
+    const payload = { ...job(id), channelId: instagramId };
+    expect(queued).toEqual([payload]);
+    await service.handle({ ...payload, orgId: otherOrgId });
+    await toggle(false);
+    await service.handle(payload);
+    expect(readInsights).not.toHaveBeenCalled();
+    await toggle(true);
+    readInsights.mockImplementationOnce(async () => {
+      await toggle(false);
+      return { views: 12, likes: 5, comments: 0, shares: 0 };
+    });
+    await Promise.all([service.handle(payload), service.handle(payload)]);
+    expect(readInsights).toHaveBeenCalledTimes(1);
+    expect(readInsights).toHaveBeenCalledWith({ accountId: "88" }, "instagram:88", "926");
+    const [observed] = await db
+      .select({ status: schema.publicationMetrics.status, views: schema.publicationMetrics.views })
+      .from(schema.publicationMetrics)
+      .where(eq(schema.publicationMetrics.publicationId, id));
+    expect(observed).toEqual({ status: "unavailable", views: null });
+
+    // A job can sit in the queue while an editor refreshes manually.
+    await toggle(true);
+    const ageObservation = (minutes: number, status: "available" | "error") =>
+      db
+        .update(schema.publicationMetrics)
+        .set({ status, checkedAt: new Date(Date.now() - minutes * 60_000) })
+        .where(eq(schema.publicationMetrics.publicationId, id));
+    await ageObservation(16, "available");
+    await service.handle(payload);
+    await ageObservation(59, "error");
+    await service.handle(payload);
+    expect(readInsights).toHaveBeenCalledTimes(1);
+    await ageObservation(25 * 60, "available");
+    readInsights.mockResolvedValueOnce({ views: 34, likes: 0, comments: null, shares: 1 });
+    await service.handle(payload);
+    expect(readInsights).toHaveBeenCalledTimes(2);
+    await ageObservation(25 * 60, "available");
+    await db
+      .update(schema.publications)
+      .set({ createdAt: new Date(Date.now() - 91 * 86_400_000) })
+      .where(eq(schema.publications.id, id));
+    await service.handle(payload);
+    expect(readInsights).toHaveBeenCalledTimes(2);
   });
 });

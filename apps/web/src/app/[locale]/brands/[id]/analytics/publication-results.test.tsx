@@ -229,3 +229,168 @@ describe("complete publication cohorts", () => {
     },
   );
 });
+
+function instagramFixture() {
+  const page = fixture("Wheel demo");
+  const receipt = page.rows[0];
+  const channel = page.channels[0];
+  if (!receipt || !channel) throw new Error("Missing result fixture");
+  const summary = {
+    ...emptySummary,
+    publishedCount: 6,
+    measuredCount: 4,
+    staleCount: 1,
+    totals: { ...emptySummary.totals, views: 101, likes: 0 },
+    observedCounts: { ...emptySummary.observedCounts, views: 2, likes: 4 },
+  };
+  return publicationResultsPageSchema.parse({
+    ...page,
+    channels: [{ ...channel, platform: "instagram_native", summary }],
+    instagramFormats: [
+      { format: "reel", summary },
+      { format: "carousel", summary: { ...emptySummary, publishedCount: 3 } },
+    ],
+    rows: [
+      {
+        ...receipt,
+        platform: "instagram_native",
+        instagramFormat: "reel",
+        sourceId: brandId,
+        insightsAccess: "granted",
+        externalUrl: null,
+      },
+    ],
+  });
+}
+
+describe("Instagram results", () => {
+  it("compares whole-period formats by the selected metric's coverage and copies only a summary", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    install(() => response(instagramFixture()));
+    render(<PublicationResults brandId={brandId} days={30} canManage onComments={vi.fn()} />);
+    const section = within(await screen.findByRole("region", { name: /Instagram by format/ }));
+    expect(section.getByText("50.5")).toBeVisible();
+    expect(section.getByText("101")).toBeVisible();
+    expect(section.getByText("2 of 6 posts")).toBeVisible();
+    expect(section.getByText("0 of 3 posts")).toBeVisible();
+    expect(section.getAllByText("—")).toHaveLength(2);
+    expect(screen.queryByText(en.Results.metricsAvailable)).toBeNull();
+    expect(screen.queryByText(/instagram_native/)).toBeNull();
+    expect(screen.getByText(/Checked /).closest("time")).toHaveAttribute(
+      "dateTime",
+      "2026-09-20T00:00:00.000Z",
+    );
+    expect(screen.getByRole("link", { name: /New brief/ })).toHaveAttribute(
+      "href",
+      `/en/content/new?source=${brandId}`,
+    );
+    const views = section.getByRole("tab", { name: "Views" });
+    views.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(section.getByRole("tab", { name: "Likes" })).toHaveFocus();
+    expect(section.getAllByText("0")).toHaveLength(2);
+    expect(section.getByText("4 of 6 posts")).toBeVisible();
+    await user.click(section.getByRole("button", { name: "Copy report" }));
+    expect(await section.findByRole("status")).toHaveTextContent("Report copied");
+    const report = write.mock.calls[0]?.[0];
+    expect(report).toContain("UTC");
+    expect(report).toContain("Reels");
+    expect(report).toContain("Views 101 (2/6)");
+    expect(report).toContain("Likes 0 (4/6)");
+    expect(report).toContain("Shares — (0/6)");
+    expect(report).not.toContain("Wheel demo");
+    expect(report).not.toContain(rowId);
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(
+      0,
+    );
+  });
+  it("requests only the selected Instagram receipt and refreshes the comparison", async () => {
+    let checked = false;
+    const data = instagramFixture();
+    install((url, init) => {
+      if (init?.method === "POST") {
+        checked = url === `/api/analytics/brands/${brandId}/publications/${rowId}/refresh`;
+        return response(data.rows[0]?.metrics);
+      }
+      return response(
+        checked
+          ? {
+              ...data,
+              instagramFormats: data.instagramFormats?.map((f) =>
+                f.format === "reel"
+                  ? {
+                      ...f,
+                      summary: { ...f.summary, totals: { ...f.summary.totals, views: 222 } },
+                    }
+                  : f,
+              ),
+              rows: data.rows.map((row) => ({ ...row, canRefresh: false })),
+            }
+          : data,
+      );
+    });
+    render(<PublicationResults brandId={brandId} days={30} canManage onComments={vi.fn()} />);
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: en.Analytics.refresh }));
+    expect(await screen.findByText("111")).toBeVisible();
+    expect(screen.queryByRole("button", { name: en.Analytics.refresh })).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(
+      1,
+    );
+  });
+  it.each([true, false])(
+    "restricts the channel reconnect link to managers (%s), and does not invent a reusable source",
+    async (canReconnect) => {
+      const data = instagramFixture();
+      install(() =>
+        response({
+          ...data,
+          channels: data.channels.map((c) => ({ ...c, canCollectMetrics: false })),
+          rows: data.rows.map(({ sourceId: _sourceId, ...row }) => ({
+            ...row,
+            canRefresh: false,
+            insightsAccess: "reconnect",
+          })),
+        }),
+      );
+      render(
+        <PublicationResults
+          brandId={brandId}
+          days={30}
+          canManage
+          canReconnect={canReconnect}
+          onComments={vi.fn()}
+        />,
+      );
+      await screen.findByText("Wheel demo");
+      const link = screen.queryByRole("link", { name: /Connect Instagram Insights/ });
+      if (canReconnect) expect(link).toHaveAttribute("href", `/en/brands/${brandId}#channels`);
+      else {
+        expect(link).toBeNull();
+        expect(screen.getByText(/Ask an owner or admin/)).toBeVisible();
+      }
+      expect(screen.queryByRole("link", { name: /New brief/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: en.Analytics.refresh })).toBeNull();
+    },
+  );
+  it("offers a select-and-copy fallback and clears it after filtering", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("blocked"));
+    install(() => response(instagramFixture()));
+    render(
+      <PublicationResults brandId={brandId} days={30} canManage={false} onComments={vi.fn()} />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Copy report" }));
+    const fallback = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+      name: /Copy this report/,
+    });
+    expect(fallback.value).toContain("Views 101 (2/6)");
+    expect(fallback.readOnly).toBe(true);
+    await user.selectOptions(screen.getByLabelText(en.Results.channel), channelId);
+    await screen.findByText("Wheel demo");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: en.Analytics.refresh })).toBeNull();
+  });
+});

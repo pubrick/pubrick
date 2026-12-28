@@ -124,3 +124,26 @@ and scoped HTTP requests. A live application, approved eligible accounts,
 reachable HTTPS callback/media origin and actual provider receipts remain
 separate external acceptance prerequisites. No fixture success is advertised
 as real provider publication.
+
+## Instagram Insights
+
+For [post results](publication-results.md#instagram-by-format), the Instagram
+Login application also needs `instagram_business_manage_insights`. See
+[Meta’s media insights reference](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media/insights).
+This permission is optional for publishing.
+
+When upgrading multiple replicas, drain old API instances before applying
+migration 0141 so older OAuth callbacks cannot restore unsolicited permissions.
+
+In the brand’s **Channels**, open **Instagram insights**, check **Request
+access to post metrics**, then connect or reconnect the same professional
+account. Look for **Insights permission granted** before enabling automatic
+metrics. Existing publishing-only connections need this explicit step, even
+if the provider previously returned extra permissions. Reconnect without
+the option to stop using Insights in Pubrick.
+
+To verify a deployment, use an existing confirmed native receipt, record the
+check time and compare the stored counters with the lifetime response for
+the same final media ID. Do not compare a carousel with a single slide.
+Record absent fields as unknown. The repository tests use synthetic responses
+and do not establish live account access.

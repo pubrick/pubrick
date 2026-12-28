@@ -2,8 +2,39 @@
 
 The brand's Results screen provides 7-, 30- and 90-day receipt periods,
 an optional channel filter, chronological pagination, an equal-length previous
-period and CSV export. It uses the existing supported counter collector: VK.
-Connecting a platform does not grant analytics access to that platform.
+period and CSV export. VK and native Instagram support metric collection.
+Connecting Instagram for publishing alone leaves collection off.
+
+## Instagram by format
+
+1. An owner or admin can [request Instagram Insights](meta.md#instagram-insights) when connecting a professional account. For an existing channel, reconnect the same account with the option checked.
+2. Open **Brands → Results**, choose a period and optionally filter by account. Select **Check metrics** on a published post. A successful response updates the saved observation. A manual check is limited to once every 15 minutes per post. Opening Results never requests data from Instagram.
+3. Switch between views, likes, comments and shares under **Instagram by format**. The report groups photos, carousels and Reels by the version sent. A carousel contributes one parent post. The period selects posts by receipt time. Counts cover each post’s lifetime through its last observation.
+4. Choose **Copy report** to share totals, coverage and stale counts for the selected period across all pages. When clipboard access is unavailable, select the report text and copy it manually. For individual posts, **Export CSV** includes an `instagram_format` column.
+5. Choose **New brief from source** to preview the current saved source. If that source is unavailable, Pubrick offers the saved master when eligible. Empty, archived or overlong material cannot start a brief. Opening the preview makes no model call.
+
+![Mobile report with 64 views for a carousel, 38 for a photo and 96 for a Reel](examples/instagram-carousel/instagram-results.png)
+
+This [ceramics studio example](examples/instagram-carousel/README.md) uses
+synthetic observations for one post of each format. Compare coverage before
+drawing conclusions from the averages.
+
+For example, if two carousels recorded 40 and 0 views and a third returned no
+view count, the average is 20 views across two measured posts. Coverage is 2/3.
+Views may include repeats. Likes, comments and shares are separate interaction
+counts. None of these metrics represents unique viewers.
+
+The collector uses the final media ID from a confirmed native delivery to the
+same account. Manual confirmations, Stories, preparation containers and child
+slides cannot be refreshed. No Instagram login is needed to edit or export.
+A removed channel keeps its attributable history without a refresh action.
+
+Automatic checks are optional. An owner or admin can change **Metrics** on
+the channel. Each hourly scan considers receipts from the last 90 days and
+queues up to 500 eligible posts across Instagram and VK. Instagram checks
+wait 24 hours after success or one hour after an unavailable or failed read.
+Disabling the setting stops queued reads and discards results still in flight.
+Disconnecting or reconnecting without Insights turns automatic checks off.
 
 ## What a period means
 

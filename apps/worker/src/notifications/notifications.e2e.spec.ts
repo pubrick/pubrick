@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { createDb, schema } from "@pubrick/db";
+import { createDb, runMigrations, schema } from "@pubrick/db";
 import { encryptJson } from "@pubrick/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -9,6 +10,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("notification outbox", () => {
   let server: http.Server;
+  let ownedDatabase: string | undefined;
   let direct: ReturnType<typeof createDb>;
   let workerPool: ReturnType<typeof createDb>["pool"];
   let service: InstanceType<typeof import("./notifications.service").NotificationsService>;
@@ -43,11 +45,30 @@ describe.skipIf(!url)("notification outbox", () => {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    process.env.DATABASE_URL = url as string;
+    // The outbox scanner drains all tenants. Give it a private database so it
+    // cannot consume a pending receipt or digest from a concurrent test file.
+    if (!url) throw new Error("Missing notification test database URL");
+    const isolated = new URL(url);
+    if (
+      !["postgres:", "postgresql:"].includes(isolated.protocol) ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(isolated.hostname)
+    )
+      throw new Error("Notification tests require disposable loopback PostgreSQL");
+    const name = `pubrick_notify_${randomUUID().replaceAll("-", "")}_test`;
+    const admin = createDb(url).pool;
+    try {
+      await admin.query(`CREATE DATABASE "${name}"`);
+      ownedDatabase = name;
+    } finally {
+      await admin.end();
+    }
+    isolated.pathname = `/${name}`;
+    vi.stubEnv("DATABASE_URL", isolated.toString());
+    await runMigrations(isolated.toString());
     process.env.APP_ENCRYPTION_KEY ??= "6DGyBr9BbF2sVZmyO8dQ7HkNq1w4x5z6A7B8C9D0E1E=";
     process.env.TELEGRAM_API_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     process.env.WEB_ORIGIN = "https://pubrick.example";
-    direct = createDb(url as string);
+    direct = createDb(isolated.toString());
     workerPool = (await import("../db")).pool;
     ({ enqueueNotification: enqueue } = await import("./notifications.outbox"));
     const notificationModule = await import("./notifications.service");
@@ -71,10 +92,23 @@ describe.skipIf(!url)("notification outbox", () => {
   });
 
   afterAll(async () => {
-    await direct?.db.delete(schema.organization).where(eq(schema.organization.id, orgId));
-    await direct?.pool.end();
-    await workerPool?.end();
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
+    const closed = await Promise.allSettled([
+      direct?.pool.end(),
+      workerPool?.end(),
+      new Promise<void>((resolve) => server.close(() => resolve())),
+    ]);
+    vi.unstubAllEnvs();
+    if (ownedDatabase && url) {
+      if (!/^pubrick_notify_[a-f0-9]{32}_test$/.test(ownedDatabase))
+        throw new Error("Refusing to drop an unowned notification database");
+      const admin = createDb(url).pool;
+      try {
+        await admin.query(`DROP DATABASE "${ownedDatabase}" WITH (FORCE)`);
+      } finally {
+        await admin.end();
+      }
+    }
+    for (const result of closed) if (result.status === "rejected") throw result.reason;
   });
 
   it("commits one event per subject, sends no plaintext credentials through the outbox, and does not send twice", async () => {

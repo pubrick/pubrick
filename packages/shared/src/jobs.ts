@@ -93,7 +93,8 @@ export const PAID_REPLY_ANALYSIS_OPTIONS = { retryLimit: 0, expireInSeconds: 180
 export function paidReplyAnalysisJobOptions(attemptId: string, orgId: string) {
   return { singletonKey: attemptId, singletonSeconds: 3600, group: { id: orgId } } as const;
 }
-/** Opt-in, bounded VK publication metric refresh. No credentials in job data. */
+/** Opt-in, bounded publication metric refresh. No credentials in job data. */
+// Keep the deployed queue name for VK and Instagram. Workers resolve the platform from the channel.
 export const VK_METRICS_QUEUE = "vk-metrics";
 export const VK_METRICS_SCAN_QUEUE = "vk-metrics-scan";
 export type VkMetricsJob = {
