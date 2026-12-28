@@ -19,6 +19,14 @@ transaction repeats authorization and the channel and publication checks,
 locks the current lease, then writes the conversation, messages and activity.
 A changed account generation, credential or receipt invalidates the response.
 
+An Instagram action checks the actor and saved target before reading the
+live comment. Dispatch repeats authorization, takes shared locks on the
+channel and publication, claims the same publication lease as collection,
+then locks the conversation and message before inserting the action.
+No row lock spans a provider request. Completion releases the matching
+lease and locks the message before its receipt. Human resolution uses the
+same message-before-receipt order. A lost result leaves the attempt pending.
+
 Instagram projects and LinkedIn documents serialize edits and approval on the
 content row, after organization and brand key-share locks. Saving the document reads
 Page identity without locking channels. Enqueue renders before admission,
