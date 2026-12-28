@@ -386,6 +386,46 @@ test("an editor compares Instagram results on a phone and reuses a saved source"
   await expect(page.getByTestId("reuse-source-preview")).toHaveText("A copper glaze on porcelain.");
 });
 
+test("mobile Inbox turns an Instagram question into a reviewed topic without posting", async ({
+  page,
+}, testInfo) => {
+  const { brandId } = await createStudio(page, true);
+  await page.goto(`/en/brands/${brandId}/analytics`);
+  await page.getByRole("link", { name: "Open comments" }).click();
+  await expect(page.getByText("@ceramics")).toBeVisible();
+  const open = page.getByRole("button", { name: "Save as topic" });
+  await open.click();
+  const title = page.getByRole("textbox", { name: "Topic title" });
+  await expect(title).toHaveValue("What temperature did you fire this at?");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  const idea = "How firing temperature changes a copper glaze";
+  await title.fill(idea);
+  await title.blur();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const screenshot = testInfo.outputPath("inbox-topic.png");
+  await page.screenshot({ path: screenshot });
+  await testInfo.attach("Review an Instagram topic on mobile", {
+    path: screenshot,
+    contentType: "image/png",
+  });
+  await page.getByRole("button", { name: "Save topic" }).click();
+  await expect(page.getByText("Saved to the topic bank")).toBeVisible();
+  await page.reload();
+  await expect(open).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mark comments as read" })).toBeEnabled();
+  await page.getByRole("link", { name: "Open topic" }).click();
+  await expect(page).toHaveURL(new RegExp(`/en/brands/${brandId}/topics[?]focusId=[a-f0-9-]+$`));
+  const row = page.locator('[id^="topic-"]').filter({ has: page.getByText(idea, { exact: true }) });
+  await expect(row).toBeInViewport();
+  await expect(row.getByText("Idea", { exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Approve" })).toBeEnabled();
+  await expect(page.getByText(/@ceramics|What temperature did you fire/)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("a mobile editor resolves saved Instagram comments in the unified Inbox", async ({
   page,
 }, testInfo) => {
