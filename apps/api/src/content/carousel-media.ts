@@ -11,7 +11,7 @@ export async function lockCarouselImages(
   tx: Tx,
   orgId: string,
   brandId: string,
-  slides: InstagramCarouselSlide[],
+  slides: Pick<InstagramCarouselSlide, "mediaId">[],
 ) {
   const mediaIds = [...new Set(slides.flatMap((slide) => (slide.mediaId ? [slide.mediaId] : [])))];
   if (mediaIds.length) {

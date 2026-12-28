@@ -6,7 +6,7 @@ import { badRequest, conflict, notFound } from "../api-error";
 import { requireLinkedinClientApproval } from "../client-review/linkedin-review";
 import { db } from "../db";
 import { lockCarouselImages } from "./carousel-media";
-import { lockProjectItem } from "./project-lock";
+import { lockProjectItem, type ProjectTransaction } from "./project-lock";
 
 const {
   channels,
@@ -105,51 +105,53 @@ export class LinkedinDocumentRepository {
     contentItemId: string,
     data: LinkedinDocumentSave,
   ): Promise<LinkedinDocument> {
-    return db.transaction(async (tx) => {
-      const item = await lockProjectItem(tx, orgId, contentItemId);
-      const projectScope = and(
-        eq(projects.orgId, orgId),
-        eq(projects.contentItemId, contentItemId),
-      );
-      const [current] = await tx
-        .select({ revision: projects.revision })
-        .from(projects)
-        .where(projectScope);
-      if ((current?.revision ?? 0) !== data.expectedRevision) {
-        throw changed();
-      }
-      const pageName = (await pageIdentity(tx, orgId, item.brandId, data.pageUrn))?.name ?? null;
-      await lockCarouselImages(tx, orgId, item.brandId, data.slides);
-      const revision = data.expectedRevision + 1;
-      const header = {
-        revision,
-        caption: data.caption,
-        documentTitle: data.documentTitle,
-        pageUrn: data.pageUrn,
-        pageName,
-        reviewed: false,
-      };
-      if (current) {
-        await tx.update(projects).set(header).where(projectScope);
-        await tx
-          .delete(slides)
-          .where(and(eq(slides.orgId, orgId), eq(slides.contentItemId, contentItemId)));
-      } else {
-        await tx
-          .insert(projects)
-          .values({ orgId, brandId: item.brandId, contentItemId, ...header });
-      }
-      await tx.insert(slides).values(
-        data.slides.map((slide, position) => ({
-          ...slide,
-          orgId,
-          brandId: item.brandId,
-          contentItemId,
-          position,
-        })),
-      );
-      return { ...header, slides: data.slides };
-    });
+    return db.transaction((tx) => this.saveInTransaction(orgId, tx, contentItemId, data));
+  }
+
+  async saveInTransaction(
+    orgId: string,
+    tx: ProjectTransaction,
+    contentItemId: string,
+    data: LinkedinDocumentSave,
+  ): Promise<LinkedinDocument> {
+    const item = await lockProjectItem(tx, orgId, contentItemId);
+    const projectScope = and(eq(projects.orgId, orgId), eq(projects.contentItemId, contentItemId));
+    const [current] = await tx
+      .select({ revision: projects.revision })
+      .from(projects)
+      .where(projectScope);
+    if ((current?.revision ?? 0) !== data.expectedRevision) {
+      throw changed();
+    }
+    const pageName = (await pageIdentity(tx, orgId, item.brandId, data.pageUrn))?.name ?? null;
+    await lockCarouselImages(tx, orgId, item.brandId, data.slides);
+    const revision = data.expectedRevision + 1;
+    const header = {
+      revision,
+      caption: data.caption,
+      documentTitle: data.documentTitle,
+      pageUrn: data.pageUrn,
+      pageName,
+      reviewed: false,
+    };
+    if (current) {
+      await tx.update(projects).set(header).where(projectScope);
+      await tx
+        .delete(slides)
+        .where(and(eq(slides.orgId, orgId), eq(slides.contentItemId, contentItemId)));
+    } else {
+      await tx.insert(projects).values({ orgId, brandId: item.brandId, contentItemId, ...header });
+    }
+    await tx.insert(slides).values(
+      data.slides.map((slide, position) => ({
+        ...slide,
+        orgId,
+        brandId: item.brandId,
+        contentItemId,
+        position,
+      })),
+    );
+    return { ...header, slides: data.slides };
   }
 
   async checkRevision(

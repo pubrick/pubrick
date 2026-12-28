@@ -11,6 +11,10 @@ The fourth milestone has a [weekly review workflow](client-review.md#review-an-i
 The fifth milestone adds [Instagram results by format](publication-results.md#instagram-by-format), opt-in collection, a shareable period report and a path from a published post to its source. Local tests use synthetic media receipts and provider responses. A comparison against live Instagram Insights remains open alongside live delivery verification.
 
 Milestone six covers [LinkedIn Pages and PDF carousels](linkedin.md).
+The [series planner](examples/instagram-carousel/README.md#plan-four-formats-from-one-post)
+turns one saved post into up to four independently editable projects in one
+operation. The local scenario covers a photo upload, selection by keyboard,
+reopening all four outputs and editing a carousel without changing the others.
 A [mobile browser scenario](../scripts/e2e/instagram-carousel-journey.spec.ts)
 takes an Instagram carousel through guest review, editorial approval and PDF
 download. A connected Page can queue the document separately. Page analytics
@@ -28,6 +32,26 @@ a matching [results check](publication-results.md#linkedin-page-analytics).
 | 6. Reuse the workflow across channels | Extend source-to-series creation and collection review to LinkedIn company Pages and PDF documents. Use the same brand sources, review rules and results model. Prioritise further destinations and public-comment inbox expansion after these workflows are usable. | An editor turns an approved Instagram carousel into a LinkedIn document, checks the company identity, edits the LinkedIn version independently and retains the Instagram approval. Record separate evidence for each delivery mode. |
 
 The open-source and hosted editions share these milestones. Publish English-first setup instructions, a small reusable example with openly licensed assets, and the supported-format table alongside each released slice. Hosted beta operations can proceed in parallel when the domain, mail and operator access are available. Payments remain deferred.
+
+## Next candidate: Instagram comments in the brand Inbox
+
+Start with read-only collection for a confirmed Instagram photo, carousel or
+Reel. A creator should be able to open the corresponding conversation from
+the post, mark it resolved and see it reopen when a new comment arrives.
+Keep [Telegram discussions](telegram-inbox.md) working independently.
+
+- Request optional comment access only when the owner enables the feature.
+  Publishing, export and insights must still work when access is declined.
+  [Meta's media comments reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments)
+  lists `instagram_business_manage_comments` for Instagram Login and rules
+  out timestamp filters. Use bounded pages and deduplicate by provider ID.
+- Use the final media receipt and account identity. Keep provider IDs as
+  opaque strings and page state separate from Telegram's numeric offsets.
+  Check workspace and brand access on every read and change.
+- Test overlapping pages, an expired grant, a changed account, two brands
+  and a returning editor. Record a separate live read against an authorized
+  account. Defer replies, moderation and direct messages until the read
+  workflow has evidence.
 
 ## How we decide what is ready before we have users
 

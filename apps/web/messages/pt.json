@@ -1961,7 +1961,8 @@
     "meta_preparation_not_found": "Esta preparação não está mais disponível nesta publicação. Recarregue os registros atuais.",
     "instagram_review_in_editor": "Revise os arquivos do Instagram no editor de conteúdo.",
     "linkedin_document_render_failed": "Não foi possível gerar o PDF. Confira o texto e as imagens e tente novamente.",
-    "linkedin_delivery_locked": "Esta versão está bloqueada. Para fazer alterações, edite o PDF do LinkedIn na publicação de origem e aprove uma nova versão."
+    "linkedin_delivery_locked": "Esta versão está bloqueada. Para fazer alterações, edite o PDF do LinkedIn na publicação de origem e aprove uma nova versão.",
+    "visual_series_changed": "A publicação ou um formato mudou. Reabra a série para usar a versão mais recente."
   },
   "CalendarMemorable": {
     "title": "Datas comemorativas",
@@ -3863,5 +3864,31 @@
     "pageFailed": "Não foi possível carregar esta página. Atualize a prévia antes de aprovar.",
     "pdfDecision": "Confira a legenda e todas as páginas. Sua decisão vale apenas para este PDF do LinkedIn. Inclua um comentário para solicitar alterações.",
     "approvePdf": "Aprovar PDF"
+  },
+  "VisualSeries": {
+    "title": "Uma publicação, quatro formatos",
+    "hint": "Escolha os formatos do Instagram e do LinkedIn. Edite a sequência uma vez e ajuste cada versão separadamente.",
+    "open": "Planejar série",
+    "loading": "Carregando…",
+    "pending": "Salve primeiro as alterações da publicação.",
+    "failed": "Não foi possível preparar a série. Tente de novo.",
+    "created": "Formatos salvos ({formats}). Revise a mídia e a duração nos editores abaixo. Nada foi publicado.",
+    "refresh": "Recarregue para ver a versão mais recente.",
+    "leave": "Descartar as alterações da série?",
+    "formats": "Formatos",
+    "carousel": "Carrossel do Instagram",
+    "reel": "Reel do Instagram",
+    "stories": "Stories do Instagram",
+    "linkedin": "PDF do LinkedIn",
+    "editing": "Aberto",
+    "full": "Todos os formatos estão salvos ou abertos. Feche o painel para continuar a edição.",
+    "outline": "Selecionamos frases curtas da publicação. Confira se faltam detalhes na sequência e na legenda. Cada slide vira uma página do PDF ou uma cena de três segundos.",
+    "empty": "Vazio",
+    "caption": "Legenda comum",
+    "choose": "Escolha pelo menos um formato.",
+    "incomplete": "Adicione texto ou uma foto ao slide {position}.",
+    "needTitle": "Informe um título para o PDF do LinkedIn.",
+    "create": "Criar formatos",
+    "close": "Fechar"
   }
 }

@@ -7,6 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- [Plan a series](docs/examples/instagram-carousel/README.md#plan-four-formats-from-one-post)
+  from a saved post. Select any combination of Instagram carousel, Reel,
+  Stories and LinkedIn PDF. Existing projects keep their edits and approvals.
 - Share LinkedIn PDFs in a guest review week, approve a version and publish
   directly to a company Page. The workspace archive includes the queued PDF.
 - Enable [Page analytics](docs/publication-results.md#linkedin-page-analytics)

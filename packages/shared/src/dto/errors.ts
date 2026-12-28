@@ -141,6 +141,7 @@ export const API_ERROR_CODES = [
   "content_image_not_found",
   "content_images_changed",
   "instagram_carousel_changed",
+  "visual_series_changed",
   "linkedin_document_changed",
   "linkedin_document_render_failed",
   "linkedin_delivery_locked",

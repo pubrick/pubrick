@@ -1961,7 +1961,8 @@
     "meta_preparation_not_found": "This preparation is no longer available in this post. Reload the current records.",
     "instagram_review_in_editor": "Review these Instagram files in the content editor.",
     "linkedin_document_render_failed": "Could not render the PDF. Check slide text and images, then try again.",
-    "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version."
+    "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version.",
+    "visual_series_changed": "The post or a selected format has changed. Reopen the series to use the latest version."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -3863,5 +3864,31 @@
     "pageFailed": "This page could not load. Reload the preview before approving.",
     "pdfDecision": "Review the caption and all pages. Your decision covers only this LinkedIn PDF. Add a comment to request changes.",
     "approvePdf": "Approve PDF"
+  },
+  "VisualSeries": {
+    "title": "One post, four formats",
+    "hint": "Choose Instagram and LinkedIn formats. Edit the sequence once, then fine-tune each version separately.",
+    "open": "Plan series",
+    "loading": "Loading…",
+    "pending": "Save your post changes first.",
+    "failed": "Could not prepare the series. Try again.",
+    "created": "Saved {formats}. Open the editors below to review media and timing. Nothing has been published.",
+    "refresh": "Reload to see the latest post.",
+    "leave": "Discard your series edits?",
+    "formats": "Formats",
+    "carousel": "Instagram carousel",
+    "reel": "Instagram Reel",
+    "stories": "Instagram Stories",
+    "linkedin": "LinkedIn PDF",
+    "editing": "Open",
+    "full": "All formats are saved or open. Close this panel to continue editing them.",
+    "outline": "We picked short sentences from the post. Check the sequence and caption for missing details. Each slide becomes a PDF page or a three-second shot.",
+    "empty": "Empty",
+    "caption": "Shared caption",
+    "choose": "Choose at least one format.",
+    "incomplete": "Add text or a photo to slide {position}.",
+    "needTitle": "Enter a title for the LinkedIn PDF.",
+    "create": "Create formats",
+    "close": "Close"
   }
 }
