@@ -262,7 +262,7 @@ test("one Instagram week keeps two approvals when an editor replaces the request
   for (const title of ["Wheel demo", "Kiln notes", "Glaze colours"]) {
     await page.getByRole("checkbox", { name: `Select ${title}`, exact: true }).check();
   }
-  await page.getByRole("button", { name: "Instagram week", exact: true }).click();
+  await page.getByRole("button", { name: "Review week", exact: true }).click();
   await page.getByLabel("Include Stories · Kiln notes").check();
   await page.getByRole("button", { name: "Create week link", exact: true }).click();
   const link = await page.getByTestId("client-review-link").innerText({ timeout: 60_000 });
@@ -272,7 +272,7 @@ test("one Instagram week keeps two approvals when an editor replaces the request
     await guest.goto(link);
     const visit = (title: string) =>
       guest
-        .getByRole("navigation", { name: /Instagram week/i })
+        .getByRole("navigation", { name: /Review week/i })
         .getByRole("button", { name: new RegExp(title) })
         .click();
     for (const title of ["Wheel demo", "Kiln notes"]) {

@@ -49,6 +49,30 @@ function actorFor(orgId: string) {
   return actor;
 }
 
+/** Recheck persisted session and manager roles; retain compatible locks only for this short write. */
+export async function authorizeLinkedinManager(tx: Tx, orgId: string, brandId: string) {
+  const actor = actorFor(orgId);
+  if (actor.brandId !== undefined && actor.brandId !== brandId)
+    throw forbidden("linkedin_authority_changed", "The authorized brand changed");
+  if (!(await authorizeRequestActor(tx, orgId)))
+    throw forbidden("linkedin_authority_changed", "Session or organization access changed");
+  const [brand] = await tx
+    .select({ id: schema.brands.id })
+    .from(schema.brands)
+    .where(and(eq(schema.brands.orgId, orgId), eq(schema.brands.id, brandId)))
+    .for("key share");
+  if (!brand) throw notFound("brand_not_found", "Brand not found");
+  const members = await tx
+    .select({ role: schema.member.role })
+    .from(schema.member)
+    .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, actor.userId)))
+    .orderBy(asc(schema.member.id))
+    .for("share");
+  if (!isOrganizationManager(members.map((member) => member.role).join(",")))
+    throw forbidden("linkedin_authority_changed", "Organization owner or admin required");
+  return actor;
+}
+
 @Injectable()
 export class LinkedInConnectionsRepository {
   private async admission(tx: Tx, orgId: string) {
@@ -56,30 +80,6 @@ export class LinkedInConnectionsRepository {
       sql`select pg_advisory_xact_lock(${RUN_ADMISSION_LOCK_NAMESPACE}, hashtext(${orgId}))`,
     );
     await holdOrganization(tx, orgId);
-  }
-
-  /** Recheck persisted session and manager roles; retain compatible locks only for this short write. */
-  private async authorize(tx: Tx, orgId: string, brandId: string) {
-    const actor = actorFor(orgId);
-    if (actor.brandId !== undefined && actor.brandId !== brandId)
-      throw forbidden("linkedin_authority_changed", "The authorized brand changed");
-    if (!(await authorizeRequestActor(tx, orgId)))
-      throw forbidden("linkedin_authority_changed", "Session or organization access changed");
-    const [brand] = await tx
-      .select({ id: schema.brands.id })
-      .from(schema.brands)
-      .where(and(eq(schema.brands.orgId, orgId), eq(schema.brands.id, brandId)))
-      .for("key share");
-    if (!brand) throw notFound("brand_not_found", "Brand not found");
-    const members = await tx
-      .select({ role: schema.member.role })
-      .from(schema.member)
-      .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, actor.userId)))
-      .orderBy(asc(schema.member.id))
-      .for("share");
-    if (!isOrganizationManager(members.map((member) => member.role).join(",")))
-      throw forbidden("linkedin_authority_changed", "Organization owner or admin required");
-    return actor;
   }
 
   private async currentSession(tx: Tx, orgId: string) {
@@ -132,7 +132,7 @@ export class LinkedInConnectionsRepository {
   ) {
     return db.transaction(async (tx) => {
       await this.admission(tx, orgId);
-      const actor = await this.authorize(tx, orgId, intent.brandId);
+      const actor = await authorizeLinkedinManager(tx, orgId, intent.brandId);
       const channel =
         intent.channelId !== undefined && intent.expectedGeneration !== undefined
           ? await this.channel(
@@ -220,7 +220,7 @@ export class LinkedInConnectionsRepository {
           "linkedin_authorization_invalid",
           "This authorization request expired or was already used",
         );
-      await this.authorize(tx, orgId, snapshot.brandId);
+      await authorizeLinkedinManager(tx, orgId, snapshot.brandId);
       if (snapshot.channelId !== null && snapshot.expectedGeneration !== null) {
         const channel = await this.channel(
           tx,
@@ -281,7 +281,7 @@ export class LinkedInConnectionsRepository {
     return withQuotaErrors(() =>
       db.transaction(async (tx) => {
         await this.admission(tx, orgId);
-        const actor = await this.authorize(tx, orgId, request.brandId);
+        const actor = await authorizeLinkedinManager(tx, orgId, request.brandId);
         if (actor.userId !== request.userId || actor.sessionId !== request.sessionId)
           throw forbidden("linkedin_authority_changed", "The acting session changed");
         const channel =
@@ -417,13 +417,15 @@ export class LinkedInConnectionsRepository {
     if (!snapshot) throw notFound("channel_not_found", "LinkedIn channel not found");
     await db.transaction(async (tx) => {
       await this.admission(tx, orgId);
-      await this.authorize(tx, orgId, snapshot.brandId);
+      await authorizeLinkedinManager(tx, orgId, snapshot.brandId);
       const channel = await this.channel(tx, orgId, snapshot.brandId, id, expectedGeneration);
       await this.currentSession(tx, orgId);
       await tx
         .update(schema.channels)
         .set({
           credentialsEncrypted: null,
+          linkedinInsightsEnabled: false,
+          metricsAutoRefresh: false,
           connectionGeneration: sql`${schema.channels.connectionGeneration} + 1`,
           connectionDisconnectedAt: new Date(),
           healthOk: null,

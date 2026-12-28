@@ -38,6 +38,16 @@ export type LoadedAdaptation = {
   channelBrandId: string;
   connectionTarget: string | null;
   hasInlineImages?: boolean;
+  linkedinDelivery?: {
+    adaptationId: string;
+    orgId: string;
+    brandId: string;
+    title: string;
+    caption: string;
+    pageUrn: string;
+    sha256: string;
+    pdf: Buffer;
+  } | null;
   coverMediaId: string | null;
   coverAuthorizedId: string | null;
   videoMediaId?: string | null;
@@ -605,6 +615,16 @@ export class PublishRepository {
         itemBrandId: schema.contentItems.brandId,
         channelBrandId: schema.channels.brandId,
         connectionTarget: schema.channels.connectionTarget,
+        linkedinDelivery: {
+          adaptationId: schema.linkedinDocumentDeliveries.adaptationId,
+          orgId: schema.linkedinDocumentDeliveries.orgId,
+          brandId: schema.linkedinDocumentDeliveries.brandId,
+          title: schema.linkedinDocumentDeliveries.title,
+          caption: schema.linkedinDocumentDeliveries.caption,
+          pageUrn: schema.linkedinDocumentDeliveries.pageUrn,
+          sha256: schema.linkedinDocumentDeliveries.sha256,
+          pdf: schema.linkedinDocumentDeliveries.pdf,
+        },
         hasInlineImages: sql<boolean>`exists(select 1 from content_image_slots slots where slots.org_id = ${orgId} and slots.content_item_id = ${schema.contentItems.id})`,
         coverMediaId: schema.contentItems.coverMediaId,
         coverAuthorizedId: schema.mediaAssets.id,
@@ -625,6 +645,13 @@ export class PublishRepository {
       })
       .from(schema.adaptations)
       .innerJoin(schema.contentItems, eq(schema.contentItems.id, schema.adaptations.contentItemId))
+      .leftJoin(
+        schema.linkedinDocumentDeliveries,
+        and(
+          eq(schema.linkedinDocumentDeliveries.orgId, orgId),
+          eq(schema.linkedinDocumentDeliveries.deliveryItemId, schema.contentItems.id),
+        ),
+      )
       .leftJoin(
         schema.mediaAssets,
         and(

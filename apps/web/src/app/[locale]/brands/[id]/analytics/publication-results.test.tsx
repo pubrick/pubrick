@@ -114,6 +114,45 @@ describe("complete publication cohorts", () => {
     expect(query).toEqual({ from: expect.any(String), to: expect.any(String), limit: "30" });
     expect(publicationResultsQuerySchema.parse(query)).toEqual({ ...query, limit: 30 });
   });
+  it("reports LinkedIn impressions separately from views and keeps the channel setup actionable", async () => {
+    const page = fixture("Page document");
+    const channel = page.channels[0];
+    const row = page.rows[0];
+    if (!row || !channel) throw new Error("Missing channel");
+    Object.assign(channel, { platform: "linkedin", linkedinPage: true, canCollectMetrics: false });
+    Object.assign(row, {
+      platform: "linkedin",
+      linkedinPage: true,
+      canRefresh: false,
+      insightsAccess: "reconnect",
+    });
+    Object.assign(row.metrics, { impressions: 42, views: null });
+    Object.assign(page.summary.totals, { impressions: 42, views: null });
+    Object.assign(page.summary.observedCounts, { impressions: 1, views: 0 });
+    install(() => response(page));
+    render(
+      <PublicationResults
+        brandId={brandId}
+        days={30}
+        canManage
+        canReconnect
+        onComments={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("Page document")).toBeVisible();
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("Impressions")).toBeVisible();
+    expect(table.getByText("42")).toBeVisible();
+    expect(screen.getByText("Impressions:").parentElement).toHaveTextContent("Impressions: 42");
+    expect(screen.queryByText("Views:")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: en.Results.linkedin.reconnect })).toHaveAttribute(
+      "href",
+      `/en/brands/${brandId}#channels`,
+    );
+    expect(screen.getByText(en.Results.linkedin.scope)).toBeVisible();
+    expect(screen.queryByText(en.Results.instagram.access)).not.toBeInTheDocument();
+  });
+
   it("loads another page using the same period and preserves whole-cohort totals", async () => {
     install((url) =>
       url.includes("cursor=")

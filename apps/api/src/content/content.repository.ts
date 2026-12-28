@@ -1567,14 +1567,29 @@ export class ContentRepository {
         ...ITEM_COLUMNS,
         cursorAt: CURSOR_AT,
         assignment: contentAssignmentSummarySql(),
+        // A single-table Drizzle projection strips column qualifiers. In these
+        // subqueries a bare id would refer to the review link, not its parent.
         reviewDay: sql<string | null>`(select r.review_day::text from client_review_links r
-          where r.org_id = ${schema.contentItems.orgId} and r.content_item_id = ${schema.contentItems.id}
-            and r.revoked_at is null and r.series_hash is not null)`,
+          where r.org_id = content_items.org_id and r.content_item_id = content_items.id
+            and not r.linkedin_document and r.revoked_at is null and r.series_hash is not null)`,
+        linkedinReviewDay: sql<string | null>`(select r.review_day::text from client_review_links r
+          where r.org_id = content_items.org_id and r.content_item_id = content_items.id
+            and r.linkedin_document and r.revoked_at is null)`,
+        linkedinReviewDocument: sql<{
+          revision: number;
+          title: string;
+          pageName: string | null;
+        } | null>`(select json_build_object(
+            'revision', d.revision, 'title', d.document_title, 'pageName', d.page_name)
+          from linkedin_documents d where d.org_id = content_items.org_id
+            and d.content_item_id = content_items.id and content_items.status <> 'archived'
+            and not exists (select 1 from linkedin_document_deliveries sent
+              where sent.org_id=d.org_id and sent.source_item_id=d.content_item_id and sent.revision=d.revision))`,
         reviewStories: sql<boolean>`exists(select 1 from client_review_links r
-          where r.org_id = ${schema.contentItems.orgId} and r.content_item_id = ${schema.contentItems.id}
-            and r.revoked_at is null and r.story_review is not null)`,
+          where r.org_id = content_items.org_id and r.content_item_id = content_items.id
+            and not r.linkedin_document and r.revoked_at is null and r.story_review is not null)`,
         hasSavedStories: sql<boolean>`exists(select 1 from instagram_studios i
-          where i.org_id = ${schema.contentItems.orgId} and i.content_item_id = ${schema.contentItems.id}
+          where i.org_id = content_items.org_id and i.content_item_id = content_items.id
             and i.format = 'stories')`,
       })
       .from(schema.contentItems)
@@ -1616,6 +1631,8 @@ export class ContentRepository {
         cursorAt: _cursorAt,
         assignment: savedAssignment,
         reviewDay,
+        linkedinReviewDay,
+        linkedinReviewDocument,
         reviewStories,
         hasSavedStories,
         ...card
@@ -1624,6 +1641,8 @@ export class ContentRepository {
       return {
         ...card,
         ...(reviewDay ? { reviewDay } : {}),
+        ...(linkedinReviewDay ? { linkedinReviewDay } : {}),
+        ...(linkedinReviewDocument ? { linkedinReviewDocument } : {}),
         ...(reviewStories ? { reviewStories } : {}),
         ...(hasSavedStories ? { hasSavedStories } : {}),
         ...(titlePreview ? { titlePreview } : {}),
@@ -1801,6 +1820,12 @@ export class ContentRepository {
         .select({
           coverMediaId: schema.contentItems.coverMediaId,
           videoMediaId: schema.contentItems.videoMediaId,
+          linkedinDelivery: sql<{
+            sourceItemId: string;
+            revision: number;
+            pageName: string;
+            title: string;
+          } | null>`(select json_build_object('sourceItemId',d.source_item_id,'revision',d.revision,'pageName',d.page_name,'title',d.title) from linkedin_document_deliveries d where d.org_id=${orgId} and d.delivery_item_id=${schema.contentItems.id})`,
           linkPolicyWebsite: schema.contentItems.linkPolicyWebsite,
           archivedFromStatus: schema.contentItems.archivedFromStatus,
           isSafeToDelete: schema.contentItems.isSafeToDelete,
@@ -1834,6 +1859,7 @@ export class ContentRepository {
     const richBody = validStoredRichBody(cover[0]?.richBody, item.body);
     return {
       ...item,
+      ...(cover[0]?.linkedinDelivery ? { linkedinDelivery: cover[0].linkedinDelivery } : {}),
       coverMediaId: cover[0]?.coverMediaId ?? null,
       videoMediaId: cover[0]?.videoMediaId ?? null,
       linkPolicyWebsite: cover[0]?.linkPolicyWebsite ?? null,
@@ -2381,6 +2407,7 @@ export class ContentRepository {
   }> {
     const rows = await tx
       .select({
+        lockedDocument: sql<boolean>`exists (select 1 from linkedin_document_deliveries where delivery_item_id = ${id} and org_id = ${orgId})`,
         title: schema.contentItems.title,
         status: schema.contentItems.status,
         body: schema.contentItems.body,
@@ -2395,6 +2422,11 @@ export class ContentRepository {
       .for("update");
     const item = rows[0];
     if (!item) throw notFound("content_not_found", "Content item not found");
+    if (item.lockedDocument)
+      throw conflict(
+        "linkedin_delivery_locked",
+        "Edit the original LinkedIn document to publish a new version",
+      );
     const pinned = pinnedItemRefusal(item.status);
     if (pinned) throw pinned;
     // Keep the reviewed text stable while a confirmed Telegram photo is live

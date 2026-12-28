@@ -124,7 +124,12 @@ describe("authoritative resource admission", () => {
     });
     const aggregation = f.statements.find((statement) => statement.sql.includes("sum("));
     expect(aggregation?.sql).toContain('sum("media_assets"."byte_size")');
-    expect(f.statements.filter((statement) => statement.params.includes("org"))).toHaveLength(4);
+    const documents = f.statements.filter((s) =>
+      s.sql.includes('octet_length("linkedin_document_deliveries"."pdf")'),
+    );
+    expect(documents).toHaveLength(2);
+    for (const statement of documents) expect(statement.params).toContain("org");
+    expect(f.statements.filter((statement) => statement.params.includes("org"))).toHaveLength(6);
   });
   it("preserves self-hosted insertion without hosted locks, counts or subscription reads", async () => {
     const f = fixture(["0", "1"]);

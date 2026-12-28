@@ -117,7 +117,7 @@ function ReviewWeek({ token }: { token: string }) {
   return (
     <>
       <nav className="mb-5 grid gap-2" aria-label={t("title")}>
-        {week.items.map(({ token: id, day, closed }, index) => {
+        {week.items.map(({ token: id, day, closed, linkedinDocument }, index) => {
           const summary = id ? summaries[id] : undefined;
           const status = !id ? (closed ? "closed" : "stale") : (summary?.status ?? "loading");
           return (
@@ -132,6 +132,7 @@ function ReviewWeek({ token }: { token: string }) {
               <time className="text-xs text-fg-secondary" dateTime={day}>
                 {date.format(new Date(day))}
               </time>
+              {linkedinDocument && <span className="text-xs text-fg-secondary">{t("pdf")}</span>}
               <span className="min-w-0 flex-1 break-words font-semibold">{summary?.title}</span>
               <StatusBadge
                 status={
@@ -188,9 +189,12 @@ function ReviewItem({
   useEffect(() => {
     if (status) report?.(token, { title, status });
   }, [report, token, title, status]);
+  const document = review?.preview.linkedinDocument;
+  const [images, setImages] = useState<Record<number, boolean>>({});
+  const ready = !document || document.slides.every((_, index) => images[index]);
   const prefix = target ? `${target}\n` : "";
   async function submit(verdict: "approved" | "changes_requested") {
-    if (review?.status !== "pending" || busy) return;
+    if (review?.status !== "pending" || busy || (verdict === "approved" && !ready)) return;
     if (verdict === "changes_requested" && !comment.trim()) {
       setActionError(t("commentRequired"));
       return;
@@ -237,6 +241,12 @@ function ReviewItem({
           {t("expires", { date: new Date(review.expiresAt).toLocaleString(locale) })}
         </p>
         <h2 className="mt-3 text-xl font-semibold text-fg">{title}</h2>
+        {document && (
+          <p className="mt-1 break-words text-sm text-fg-secondary">
+            {tw("pdf")} · {tw("revision", { number: document.revision })} ·{" "}
+            {document.pageName ? `${document.pageName} (#${document.pageId})` : tw("noPage")}
+          </p>
+        )}
         {review.preview.images?.length ? (
           <div className="mt-4 space-y-4">
             {review.preview.body
@@ -310,94 +320,142 @@ function ReviewItem({
           />
         )}
       </Card>
-      <section aria-labelledby="channels-title">
-        <h2 id="channels-title" className="mb-3 text-lg font-semibold text-fg">
-          {t("channels")}
-        </h2>
-        <div className="space-y-3">
-          {review.preview.channels.map((channel, channelIndex) => (
-            <Card key={`${channel.platform}:${channel.name}:${channel.body}`}>
-              <h3 className="text-sm font-semibold text-fg">
-                {platformName(channel.platform)} · {channel.name}
-              </h3>
-              {channel.instagram && (
-                <div className="mt-3 space-y-3">
-                  <p className="text-sm font-medium">{tw(channel.instagram.format)}</p>
-                  {channel.instagram.caption && (
-                    <p className="whitespace-pre-wrap break-words text-sm">
-                      <span className="block font-medium">{tw("storyCaption")}</span>
-                      {channel.instagram.caption}
+      {document ? (
+        <section aria-label={tw("pdf")} className="space-y-4">
+          {review.status === "pending" && (
+            <p className="text-sm text-fg-secondary">{tw("selectPage")}</p>
+          )}
+          {document.slides.map((slide, index) => {
+            const label = tw("page", { number: index + 1 });
+            const reference = `${label} · LinkedIn`;
+            const src = `${endpoint}/linkedin/${index}`;
+            return (
+              <figure key={src} className="space-y-2">
+                {/* biome-ignore lint/performance/noImgElement: this private capability must stay out of the image optimizer cache. */}
+                <img
+                  src={src}
+                  alt={slide.text ? `${label} · ${slide.text}` : label}
+                  className="max-h-[70vh] w-full rounded-control object-contain"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setImages((prev) => ({ ...prev, [index]: true }))}
+                  onError={() => setImages((prev) => ({ ...prev, [index]: false }))}
+                />
+                <figcaption className="text-center text-sm text-fg-secondary">
+                  {images[index] === false && (
+                    <p className="text-danger" role="alert">
+                      {tw("pageFailed")}
                     </p>
                   )}
-                  {review.status === "pending" && channel.instagram.format !== "reel" && (
-                    <p className="text-xs text-fg-secondary">{tw("selectHint")}</p>
+                  {review.status === "pending" ? (
+                    <Button
+                      className="min-h-11"
+                      variant={target === reference ? "primary" : "secondary"}
+                      disabled={busy}
+                      aria-pressed={target === reference}
+                      onClick={() => setTarget(target === reference ? null : reference)}
+                    >
+                      {label}
+                    </Button>
+                  ) : (
+                    label
                   )}
-                  {channel.instagram.assets.map((asset, index) => {
-                    const format = channel.instagram?.format;
-                    const label =
-                      format === "reel"
-                        ? tw("reel")
-                        : tw(format === "carousel" ? "slide" : "frame", { number: index + 1 });
-                    const reference = `${label} · ${channel.name}`;
-                    // Never let an API-supplied URL send the reader to a third party.
-                    const src = `${endpoint}/instagram/${channelIndex}/${index}`;
-                    return (
-                      <figure key={src} className="space-y-2">
-                        {asset.mimeType === "video/mp4" ? (
-                          // biome-ignore lint/a11y/useMediaCaption: these are the actual reviewed clips, with no separate caption track.
-                          <video
-                            src={src}
-                            aria-label={label}
-                            playsInline
-                            controls
-                            preload="metadata"
-                            className="max-h-[65vh] w-full rounded-control"
-                          />
-                        ) : (
-                          // biome-ignore lint/performance/noImgElement: this bearer path must stay out of the image optimizer cache.
-                          <img
-                            src={src}
-                            alt={label}
-                            referrerPolicy="no-referrer"
-                            className="max-h-[65vh] w-full rounded-control object-contain"
-                          />
-                        )}
-                        {format !== "reel" && (
-                          <figcaption className="text-center text-xs text-fg-secondary">
-                            {review.status === "pending" ? (
-                              <Button
-                                className="min-h-11"
-                                variant={target === reference ? "primary" : "secondary"}
-                                disabled={busy}
-                                aria-pressed={target === reference}
-                                onClick={() => setTarget(target === reference ? null : reference)}
-                              >
-                                {label}
-                              </Button>
-                            ) : (
-                              label
-                            )}
-                          </figcaption>
-                        )}
-                      </figure>
-                    );
-                  })}
-                </div>
-              )}
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">
-                {channel.instagram?.format === "stories" && (
-                  <span className="block font-medium">{tw("manualCaption")}</span>
+                </figcaption>
+              </figure>
+            );
+          })}
+        </section>
+      ) : (
+        <section aria-labelledby="channels-title">
+          <h2 id="channels-title" className="mb-3 text-lg font-semibold text-fg">
+            {t("channels")}
+          </h2>
+          <div className="space-y-3">
+            {review.preview.channels.map((channel, channelIndex) => (
+              <Card key={`${channel.platform}:${channel.name}:${channel.body}`}>
+                <h3 className="text-sm font-semibold text-fg">
+                  {platformName(channel.platform)} · {channel.name}
+                </h3>
+                {channel.instagram && (
+                  <div className="mt-3 space-y-3">
+                    <p className="text-sm font-medium">{tw(channel.instagram.format)}</p>
+                    {channel.instagram.caption && (
+                      <p className="whitespace-pre-wrap break-words text-sm">
+                        <span className="block font-medium">{tw("storyCaption")}</span>
+                        {channel.instagram.caption}
+                      </p>
+                    )}
+                    {review.status === "pending" && channel.instagram.format !== "reel" && (
+                      <p className="text-xs text-fg-secondary">{tw("selectHint")}</p>
+                    )}
+                    {channel.instagram.assets.map((asset, index) => {
+                      const format = channel.instagram?.format;
+                      const label =
+                        format === "reel"
+                          ? tw("reel")
+                          : tw(format === "carousel" ? "slide" : "frame", { number: index + 1 });
+                      const reference = `${label} · ${channel.name}`;
+                      // Never let an API-supplied URL send the reader to a third party.
+                      const src = `${endpoint}/instagram/${channelIndex}/${index}`;
+                      return (
+                        <figure key={src} className="space-y-2">
+                          {asset.mimeType === "video/mp4" ? (
+                            // biome-ignore lint/a11y/useMediaCaption: these are the actual reviewed clips, with no separate caption track.
+                            <video
+                              src={src}
+                              aria-label={label}
+                              playsInline
+                              controls
+                              preload="metadata"
+                              className="max-h-[65vh] w-full rounded-control"
+                            />
+                          ) : (
+                            // biome-ignore lint/performance/noImgElement: this bearer path must stay out of the image optimizer cache.
+                            <img
+                              src={src}
+                              alt={label}
+                              referrerPolicy="no-referrer"
+                              className="max-h-[65vh] w-full rounded-control object-contain"
+                            />
+                          )}
+                          {format !== "reel" && (
+                            <figcaption className="text-center text-xs text-fg-secondary">
+                              {review.status === "pending" ? (
+                                <Button
+                                  className="min-h-11"
+                                  variant={target === reference ? "primary" : "secondary"}
+                                  disabled={busy}
+                                  aria-pressed={target === reference}
+                                  onClick={() => setTarget(target === reference ? null : reference)}
+                                >
+                                  {label}
+                                </Button>
+                              ) : (
+                                label
+                              )}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    })}
+                  </div>
                 )}
-                {channel.body}
-              </p>
-            </Card>
-          ))}
-        </div>
-      </section>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">
+                  {channel.instagram?.format === "stories" && (
+                    <span className="block font-medium">{tw("manualCaption")}</span>
+                  )}
+                  {channel.body}
+                </p>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
       {review.status === "pending" ? (
         <Card>
           <h2 className="text-lg font-semibold text-fg">{t("decisionTitle")}</h2>
-          <p className="mt-2 text-sm text-fg-secondary">{t("decisionHint")}</p>
+          <p className="mt-2 text-sm text-fg-secondary">
+            {document ? tw("pdfDecision") : t("decisionHint")}
+          </p>
           <div className="mt-4">
             {target && (
               <p className="mb-2 break-words text-sm font-semibold text-accent">{target}</p>
@@ -417,8 +475,12 @@ function ReviewItem({
             </p>
           )}
           <div className="mt-4 flex flex-wrap gap-3">
-            <Button className="min-h-11" disabled={busy} onClick={() => void submit("approved")}>
-              {busy ? t("sending") : t("approve")}
+            <Button
+              className="min-h-11"
+              disabled={busy || !ready}
+              onClick={() => void submit("approved")}
+            >
+              {busy ? t("sending") : document ? tw("approvePdf") : t("approve")}
             </Button>
             <Button
               variant="secondary"

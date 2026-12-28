@@ -15,23 +15,30 @@ import {
   readEditorialSnapshot as snapshotFor,
   hashEditorialSnapshot as snapshotHash,
 } from "../content/editorial-snapshot";
+import { renderLinkedinSlide } from "../content/linkedin-pdf-render";
 import { db } from "../db";
 import { MediaRepository } from "../media/media.repository";
 import { holdOrganization } from "../organization-lock";
 import { hasReviewAsset, instagramGuestChannels, reviewSelection } from "./instagram-review-media";
+import { linkedinReview } from "./linkedin-review";
 import {
   LINK_COLUMNS,
   lockItemForLink,
   lockReviewLinks,
   matchesReview,
-  OPEN_ITEM_STATUSES,
   type Reader,
   requireReviewable,
+  reviewIsOpen,
   sha256,
   type Tx,
 } from "./review-links";
 
-async function latestLink(reader: Reader, orgId: string, itemId: string) {
+async function latestLink(
+  reader: Reader,
+  orgId: string,
+  itemId: string,
+  linkedinDocument: boolean,
+) {
   const [link] = await reader
     .select(LINK_COLUMNS)
     .from(schema.clientReviewLinks)
@@ -39,6 +46,7 @@ async function latestLink(reader: Reader, orgId: string, itemId: string) {
       and(
         eq(schema.clientReviewLinks.orgId, orgId),
         eq(schema.clientReviewLinks.contentItemId, itemId),
+        eq(schema.clientReviewLinks.linkedinDocument, linkedinDocument),
       ),
     )
     .orderBy(
@@ -59,6 +67,7 @@ export async function requireClientReviewApproval(tx: Tx, orgId: string, itemId:
       and(
         eq(schema.clientReviewLinks.orgId, orgId),
         eq(schema.clientReviewLinks.contentItemId, itemId),
+        eq(schema.clientReviewLinks.linkedinDocument, false),
         isNull(schema.clientReviewLinks.revokedAt),
       ),
     )
@@ -111,6 +120,7 @@ export class ClientReviewRepository {
           and(
             eq(schema.clientReviewLinks.orgId, orgId),
             eq(schema.clientReviewLinks.contentItemId, itemId),
+            eq(schema.clientReviewLinks.linkedinDocument, false),
             isNull(schema.clientReviewLinks.revokedAt),
           ),
         );
@@ -126,10 +136,14 @@ export class ClientReviewRepository {
     return { token, expiresAt: expiresAt.toISOString(), status: "pending" as const };
   }
 
-  async status(orgId: string, itemId: string): Promise<ClientReviewStatus> {
+  async status(
+    orgId: string,
+    itemId: string,
+    linkedinDocument = false,
+  ): Promise<ClientReviewStatus> {
     const snapshot = await snapshotFor(db, orgId, itemId);
     if (!snapshot) throw notFound("content_not_found", "Content item not found");
-    const link = await latestLink(db, orgId, itemId);
+    const link = await latestLink(db, orgId, itemId, linkedinDocument);
     if (!link) return { status: "none", expiresAt: null, reviewedAt: null, comment: null };
     const status = link.revokedAt
       ? "revoked"
@@ -159,6 +173,7 @@ export class ClientReviewRepository {
           and(
             eq(schema.clientReviewLinks.orgId, orgId),
             eq(schema.clientReviewLinks.contentItemId, itemId),
+            eq(schema.clientReviewLinks.linkedinDocument, false),
             isNull(schema.clientReviewLinks.revokedAt),
           ),
         );
@@ -179,15 +194,18 @@ export class ClientReviewRepository {
     return link;
   }
 
-  private async livePreview(token: string) {
-    const link = await this.guestLink(token);
-    if (link.revokedAt || link.expiresAt.getTime() <= Date.now()) {
+  private async livePreview(
+    token: string,
+    cached?: Awaited<ReturnType<ClientReviewRepository["guestLink"]>>,
+  ) {
+    const link = cached ?? (await this.guestLink(token));
+    if (link.linkedinDocument || link.revokedAt || link.expiresAt.getTime() <= Date.now()) {
       throw gone("client_review_link_closed", "Review link is no longer available");
     }
     const snapshot = await snapshotFor(db, link.orgId, link.contentItemId);
     if (
       !snapshot ||
-      !OPEN_ITEM_STATUSES.has(snapshot.status) ||
+      !reviewIsOpen(snapshot.status, link) ||
       !(await matchesReview(db, snapshot, link))
     ) {
       throw gone("client_review_link_closed", "Review link is no longer available");
@@ -209,11 +227,64 @@ export class ClientReviewRepository {
     };
   }
 
+  private async liveDocument(
+    token: string,
+    cached?: Awaited<ReturnType<ClientReviewRepository["guestLink"]>>,
+  ) {
+    const link = cached ?? (await this.guestLink(token));
+    if (!link.linkedinDocument || link.revokedAt || link.expiresAt.getTime() <= Date.now())
+      throw gone("client_review_link_closed", "Review link is no longer available");
+    const document = await linkedinReview(db, link.orgId, link.contentItemId);
+    if (!document || document.hash !== link.snapshotHash)
+      throw gone("client_review_link_closed", "Review link is no longer available");
+    return { link, document };
+  }
+
+  async linkedinImage(token: string, position: number) {
+    const { document } = await this.liveDocument(token);
+    const slide = document.slides[position];
+    if (!slide) throw new NotFoundException();
+    // Only the rendered page may leave this route, never the uncropped photo.
+    const bytes = await renderLinkedinSlide(slide, position + 1, document.slides.length).catch(
+      () => {
+        throw new NotFoundException();
+      },
+    );
+    await this.liveDocument(token);
+    return bytes;
+  }
+
   async guest(token: string): Promise<ClientReviewGuest> {
-    const { link, snapshot } = await this.livePreview(token);
-    return {
-      status: link.verdict ?? "pending",
+    const link = await this.guestLink(token);
+    const decision = {
+      status: link.verdict ?? ("pending" as const),
       expiresAt: link.expiresAt.toISOString(),
+      comment: link.comment,
+      reviewedAt: link.reviewedAt?.toISOString() ?? null,
+    };
+    if (link.linkedinDocument) {
+      const { document } = await this.liveDocument(token, link);
+      return {
+        ...decision,
+        preview: {
+          title: document.documentTitle,
+          body: document.caption,
+          channels: [],
+          coverUrl: null,
+          videoUrl: null,
+          images: [],
+          linkedinDocument: {
+            revision: document.revision,
+            pageName: document.pageName,
+            pageId: document.pageUrn?.split(":").at(-1) ?? null,
+            slides: document.slides.map(({ text, mediaId }) => ({ text, hasImage: !!mediaId })),
+          },
+        },
+      };
+    }
+    const { snapshot } = await this.livePreview(token, link);
+    return {
+      ...decision,
       preview: {
         title: snapshot.title,
         body: snapshot.body,
@@ -222,8 +293,6 @@ export class ClientReviewRepository {
         videoUrl: snapshot.videoMediaId ? `/api/client-review/${token}/video` : null,
         images: snapshot.images.map(({ mediaId: _mediaId, ...image }) => image),
       },
-      comment: link.comment,
-      reviewedAt: link.reviewedAt?.toISOString() ?? null,
     };
   }
 
@@ -310,7 +379,7 @@ export class ClientReviewRepository {
       if (link.verdict !== null) {
         throw conflict("client_review_link_closed", "Review decision has already been recorded");
       }
-      if (!OPEN_ITEM_STATUSES.has(snapshot.status) || !(await matchesReview(tx, snapshot, link))) {
+      if (!reviewIsOpen(snapshot.status, link) || !(await matchesReview(tx, snapshot, link))) {
         throw gone("client_review_link_closed", "Review link is no longer available");
       }
       const reviewedAt = new Date();

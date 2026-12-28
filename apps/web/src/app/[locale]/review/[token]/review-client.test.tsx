@@ -1,7 +1,7 @@
 import { clientReviewVerdictSchema } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@/test/render";
+import { fireEvent, render, screen, waitFor } from "@/test/render";
 import ReviewPage from "./page";
 import ClientReviewPage from "./review-client";
 
@@ -278,4 +278,59 @@ it("shows mixed Story frames with their private URLs and controls", async () => 
   const video = screen.getByLabelText("Frame 2");
   expect(video).toHaveAttribute("controls");
   expect(video).toHaveAttribute("src", `${path}1`);
+});
+
+it("reviews a specific LinkedIn PDF, waits for all pages and labels the page in feedback", async () => {
+  const user = userEvent.setup();
+  const mock = vi
+    .mocked(fetch)
+    .mockResolvedValueOnce(
+      jsonResponse(200, {
+        ...preview,
+        preview: {
+          ...preview.preview,
+          channels: [],
+          linkedinDocument: {
+            revision: 2,
+            pageName: "Workshop",
+            pageId: "42",
+            slides: [
+              { text: "Start", hasImage: true },
+              { text: "Finish", hasImage: false },
+            ],
+          },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(
+      jsonResponse(200, {
+        status: "changes_requested",
+        comment: "Page 2 · LinkedIn\nShorten",
+        reviewedAt: preview.expiresAt,
+      }),
+    );
+  render(<ClientReviewPage token="private" />);
+  expect(await screen.findByText(/Workshop \(#42\)/)).toBeVisible();
+  expect(screen.queryByText("Channel previews")).toBeNull();
+  const approve = screen.getByRole("button", { name: "Approve PDF" });
+  expect(approve).toBeDisabled();
+  const first = screen.getByRole("img", { name: "Page 1 · Start" });
+  expect(first).toHaveAttribute("src", "/api/client-review/private/linkedin/0");
+  expect(first).toHaveAttribute("referrerpolicy", "no-referrer");
+  fireEvent.load(first);
+  const second = screen.getByRole("img", { name: "Page 2 · Finish" });
+  fireEvent.error(second);
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(approve).toBeDisabled();
+  fireEvent.load(second);
+  expect(approve).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Page 2" }));
+  await user.type(screen.getByRole("textbox"), "Shorten");
+  await user.click(screen.getByRole("button", { name: "Request changes" }));
+  const body = JSON.parse(String(mock.mock.calls.at(-1)?.[1]?.body));
+  expect(clientReviewVerdictSchema.parse(body)).toEqual(body);
+  expect(body).toEqual({
+    verdict: "changes_requested",
+    comment: "Page 2 · LinkedIn\nShorten",
+  });
 });

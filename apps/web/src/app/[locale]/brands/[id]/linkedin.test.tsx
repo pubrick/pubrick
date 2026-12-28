@@ -1,4 +1,8 @@
-import { linkedinAuthorizationStartSchema, refusalBody } from "@pubrick/shared";
+import {
+  channelUpdateSchema,
+  linkedinAuthorizationStartSchema,
+  refusalBody,
+} from "@pubrick/shared";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -147,6 +151,59 @@ describe("brand LinkedIn connection entry", () => {
     expect(linkedinAuthorizationStartSchema.parse(requests[0])).toEqual(requests[0]);
   });
 
+  it("lets a manager enable Page analytics before opting in to automatic checks", async () => {
+    install();
+    const original = vi.mocked(fetch).getMockImplementation();
+    if (!original) throw new Error("Missing fetch");
+    const id = "250b3665-6484-4c6f-bf08-6f8f9a96e544";
+    const row = {
+      id,
+      name: "Studio",
+      platform: "linkedin",
+      connectionTarget: "urn:li:organization:17",
+      connection: {
+        state: "connected",
+        generation: 1,
+        account: "Studio Page",
+        scopes: "rw_organization_admin",
+      },
+      linkedinInsightsEnabled: false,
+      metricsAutoRefresh: false,
+    };
+    const changes: unknown[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).includes("/api/channels?brandId=")) return body(200, [row]);
+      if (String(input).endsWith(`/api/channels/${id}`) && init?.method === "PATCH") {
+        const change = JSON.parse(String(init.body));
+        changes.push(change);
+        expect(channelUpdateSchema.parse(change)).toEqual(change);
+        Object.assign(row, change);
+        if (!row.linkedinInsightsEnabled) row.metricsAutoRefresh = false;
+        return body(200, row);
+      }
+      return original(input, init);
+    });
+    await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
+    const user = userEvent.setup();
+    const enable = await screen.findByRole("button", { name: en.LinkedIn.enableInsights });
+    expect(enable).toHaveAccessibleDescription(en.LinkedIn.insightsHelp);
+    expect(
+      screen.queryByRole("button", { name: en.LinkedIn.autoMetricsEnable }),
+    ).not.toBeInTheDocument();
+    await user.click(enable);
+    await user.click(await screen.findByRole("button", { name: en.LinkedIn.autoMetricsEnable }));
+    expect(
+      await screen.findByRole("button", { name: en.LinkedIn.autoMetricsDisable }),
+    ).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: en.LinkedIn.disableInsights }));
+    expect(await screen.findByRole("button", { name: en.LinkedIn.enableInsights })).toBeEnabled();
+    expect(changes).toEqual([
+      { linkedinInsightsEnabled: true },
+      { metricsAutoRefresh: true },
+      { linkedinInsightsEnabled: false },
+    ]);
+  });
+
   it("shows expired authorization without a contradictory healthy cached badge", async () => {
     install();
     const original = vi.mocked(fetch).getMockImplementation();
@@ -174,6 +231,7 @@ describe("brand LinkedIn connection entry", () => {
     );
     await renderAsync(<Page params={Promise.resolve({ id: brandId })} />);
     expect(await screen.findByText(en.LinkedIn.states.expired)).toBeVisible();
+    expect(screen.queryByText(en.LinkedIn.enableInsights)).not.toBeInTheDocument();
     expect(screen.queryByText(en.Channels.health.ok)).not.toBeInTheDocument();
   });
 

@@ -10,7 +10,13 @@ The fourth milestone has a [weekly review workflow](client-review.md#review-an-i
 
 The fifth milestone adds [Instagram results by format](publication-results.md#instagram-by-format), opt-in collection, a shareable period report and a path from a published post to its source. Local tests use synthetic media receipts and provider responses. A comparison against live Instagram Insights remains open alongside live delivery verification.
 
-The sixth milestone starts with [LinkedIn Pages and PDF carousels](linkedin.md). Page text uses the native publishing path with simulated provider responses in tests. A [mobile browser scenario](../scripts/e2e/instagram-carousel-journey.spec.ts) adapts an approved carousel, saves and approves its LinkedIn version, downloads the PDF and verifies the Instagram version is intact. PDF delivery is manual. Next steps are guest collection review, native document delivery and results linked to delivery receipts. Verify each live mode separately before claiming provider acceptance.
+Milestone six covers [LinkedIn Pages and PDF carousels](linkedin.md).
+A [mobile browser scenario](../scripts/e2e/instagram-carousel-journey.spec.ts)
+takes an Instagram carousel through guest review, editorial approval and PDF
+download. A connected Page can queue the document separately. Page analytics
+use confirmed delivery receipts. The provider tests use simulated responses.
+Live acceptance still needs an authorized Page, a real document receipt and
+a matching [results check](publication-results.md#linkedin-page-analytics).
 
 | Order | What the creator can do | Acceptance example |
 | --- | --- | --- |

@@ -1959,7 +1959,9 @@
     "meta_preparation_changed": "This preparation or delivery changed. Reload and inspect this post’s channel delivery record before taking action.",
     "meta_preparation_authority_changed": "Your session or editorial access changed. Sign in and reload before taking action.",
     "meta_preparation_not_found": "This preparation is no longer available in this post. Reload the current records.",
-    "instagram_review_in_editor": "Review these Instagram files in the content editor."
+    "instagram_review_in_editor": "Review these Instagram files in the content editor.",
+    "linkedin_document_render_failed": "Could not render the PDF. Check slide text and images, then try again.",
+    "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -2432,7 +2434,7 @@
   },
   "LinkedInDocument": {
     "title": "LinkedIn PDF carousel",
-    "hint": "Adapt a saved Instagram carousel or start from the post. Review the PDF separately and upload it to LinkedIn yourself.",
+    "hint": "Choose a company Page to publish directly or download a PDF for manual posting. Your Instagram version stays separate.",
     "open": "Edit LinkedIn PDF",
     "source": "Copied your last saved Instagram slides and caption. These edits only affect LinkedIn.",
     "documentTitle": "Document title",
@@ -2447,12 +2449,20 @@
     "download": "Download PDF",
     "approved": "PDF approved",
     "pending": "Saved · Needs editor approval",
-    "handoff": "On LinkedIn, post as {page}. Attach the PDF as a document, add its title and paste the post text. Pubrick won’t publish this file.",
+    "handoff": "To post manually as {page}, attach the PDF and paste the post text.",
     "manualTarget": "your chosen account",
     "copy": "Copy post text",
     "copied": "Post text copied",
     "copyFailed": "Select and copy the post text above.",
-    "failed": "Could not prepare the PDF. Check the slides and try again."
+    "failed": "Could not prepare the PDF. Check the slides and try again.",
+    "publish": "Publish to LinkedIn",
+    "confirm": "Publish now",
+    "cancel": "Cancel",
+    "publicPost": "Pubrick will queue this public post for {page} (ID {id}).",
+    "track": "View delivery status",
+    "openSource": "Open source post",
+    "needsCaption": "Add post text and save a new version to publish directly.",
+    "pages": "pages"
   },
   "InstagramCarousel": {
     "photoFailed": "Could not load the photo on slide {position}. Try another photo or try again.",
@@ -2606,6 +2616,7 @@
     "refreshFailed": "Images saved, but the article could not be refreshed. Reload the post before publishing."
   },
   "Analytics": {
+    "impressions": "Impressions",
     "overviewTitle": "Activity overview",
     "overviewIntro": "Observed records in the selected period; workflow activity, not audience reach.",
     "overviewError": "Could not load the activity overview.",
@@ -3472,6 +3483,12 @@
     "filterUnassigned": "Unassigned"
   },
   "LinkedIn": {
+    "enableInsights": "Enable Page analytics",
+    "disableInsights": "Disable Page analytics",
+    "insightsHelp": "Use this Page’s existing LinkedIn permission to read organic post statistics. LinkedIn requires Page admin access. Turning this off stops automatic checks too.",
+    "autoMetricsEnable": "Enable daily checks",
+    "autoMetricsDisable": "Disable daily checks",
+    "autoMetricsHint": "Check posts from the last 90 days. Successful checks repeat once a day.",
     "connect": "Connect",
     "reconnect": "Reconnect",
     "disconnect": "Disconnect",
@@ -3507,6 +3524,14 @@
     "pageCapability": "Company Page · ID {id}"
   },
   "Results": {
+    "linkedin": {
+      "scope": "LinkedIn impressions count displays of a Page post, including repeats. They are separate from views and do not measure PDF opens. LinkedIn reports organic activity only.",
+      "available": "Check individual Page posts below for the latest statistics.",
+      "reconnect": "Manage Page analytics in Channels",
+      "manager": "Ask an owner or admin to enable LinkedIn Page analytics.",
+      "unavailable": "Statistics require a confirmed Page post from the past 12 months.",
+      "access": "LinkedIn Page analytics access required"
+    },
     "instagram": {
       "title": "Instagram by format",
       "formats": {
@@ -3792,7 +3817,7 @@
     "closed": "Review closed",
     "storyCaption": "Story caption",
     "manualCaption": "Manual post text",
-    "title": "Instagram week",
+    "title": "Review week",
     "loading": "Loading…",
     "stale": "Awaiting update",
     "pending": "For review",
@@ -3818,10 +3843,25 @@
     "reserved": "Reserved",
     "manual": "Manual handoff",
     "feed": "Feed post",
-    "hint": "Select up to 10 Instagram drafts from one brand in the queue. The calendar shows loaded posts. Reserving a day does not schedule delivery.",
-    "shareHint": "The client sees all saved channel versions. After sharing, keep the link to revisit the week.",
-    "limit": "Select up to 10 Instagram drafts from one brand.",
+    "hint": "Select Instagram posts in the queue or saved LinkedIn PDFs below. The calendar shows loaded items. Picking a day does not schedule publishing.",
+    "shareHint": "Guests see all saved channel versions for a post. For LinkedIn PDFs, they see only the document and caption. Each item gets a separate decision.",
+    "limit": "Choose up to 10 posts or PDFs from one brand.",
     "schedule": "Scheduled · {time}",
-    "expired": "Revoke the expired week link before requesting a new review."
+    "expired": "Revoke the expired week link before requesting a new review.",
+    "pdf": "LinkedIn PDF",
+    "clearPdf": "Clear PDF selection",
+    "noPage": "No Page selected",
+    "revision": "Version {number}",
+    "pdfApproval": "LinkedIn PDF approval",
+    "pdfGate": "Guest approval is required to download or publish this PDF.",
+    "pdfManagerHint": "Guest approval applies only to this saved PDF, caption and Page. It never publishes the document or approves the source post.",
+    "pdfApproved": "Client approved this PDF version",
+    "pdfStale": "The PDF or LinkedIn Page changed. Check both before sharing again.",
+    "pdfCreate": "Create PDF review link",
+    "selectPage": "Select a page number to mention it in your comment.",
+    "page": "Page {number}",
+    "pageFailed": "This page could not load. Reload the preview before approving.",
+    "pdfDecision": "Review the caption and all pages. Your decision covers only this LinkedIn PDF. Add a comment to request changes.",
+    "approvePdf": "Approve PDF"
   }
 }

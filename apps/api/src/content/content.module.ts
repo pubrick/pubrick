@@ -19,6 +19,7 @@ import { InstagramStudioRepository } from "./instagram-studio.repository";
 import { InstagramStudioExportService } from "./instagram-studio-export.service";
 import { LinkedinDocumentController } from "./linkedin-document.controller";
 import { LinkedinDocumentRepository } from "./linkedin-document.repository";
+import { LinkedinDocumentDeliveryRepository } from "./linkedin-document-delivery.repository";
 import { MetaPreparationsController } from "./meta-preparations.controller";
 import { MetaPreparationsRepository } from "./meta-preparations.repository";
 import { PostingQueueRepository } from "./posting-queue.repository";
@@ -57,6 +58,7 @@ import { RefineCaller } from "./refine.caller";
     ContentRepository,
     InstagramCarouselRepository,
     LinkedinDocumentRepository,
+    LinkedinDocumentDeliveryRepository,
     InstagramNativePreparationRepository,
     InstagramStudioRepository,
     InstagramStudioExportService,

@@ -17,6 +17,9 @@ import { ReviewUrl } from "./review-url";
 export type WeekItem = {
   id: string;
   title: string;
+  brandId?: string;
+  linkedinReviewDocument?: { title: string; revision: number; pageName: string | null };
+  linkedinReviewDay?: string | null;
   reviewDay?: string | null;
   hasSavedStories?: boolean;
   deliveries: {
@@ -30,6 +33,7 @@ export type WeekItem = {
 
 type Props = {
   items: WeekItem[];
+  canManage?: boolean;
   selectedIds: string[];
   onCreated: (planned: ClientReviewWeekCreate["items"]) => void;
 };
@@ -57,6 +61,7 @@ export function InstagramWeek(props: Props) {
 
 function WeekCalendar({
   items,
+  canManage,
   selectedIds,
   onCreated,
   requested,
@@ -76,9 +81,26 @@ function WeekCalendar({
   const [stories, setStories] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<ClientReviewCreated | null>(null);
-  const selection = selectedIds.flatMap((id) => items.filter((item) => item.id === id));
+  const [picked, setPicked] = useState<Record<string, number>>({});
+  const selection = selectedIds.flatMap((id) =>
+    items.filter((item) => item.id === id && item.deliveries.length),
+  );
+  const documents = items.flatMap((item) =>
+    item.linkedinReviewDocument ? [{ ...item, ...item.linkedinReviewDocument }] : [],
+  );
+  // A queue poll must never silently swap a selected PDF for a newer revision.
+  const selectedDocuments = canManage
+    ? documents.filter((item) => picked[item.id] === item.revision)
+    : [];
+  const invalidRevision = canManage && selectedDocuments.length !== Object.keys(picked).length;
+  const brandId = selection[0]?.brandId ?? selectedDocuments[0]?.brandId;
+  const total = selection.length + selectedDocuments.length;
   const valid =
-    selection.length > 0 && selection.length <= 10 && selection.length === selectedIds.length;
+    !invalidRevision &&
+    total > 0 &&
+    total <= 10 &&
+    selection.length === selectedIds.length &&
+    selectedDocuments.every((document) => document.brandId === brandId);
   const canInclude = (item: WeekItem) =>
     item.hasSavedStories && item.deliveries.some((d) => d.manual);
   const planned: ClientReviewWeekCreate["items"] = selection.map((item, index) => ({
@@ -86,6 +108,17 @@ function WeekCalendar({
     day: monday.plus({ days: choices[item.id] ?? index % 7 }).toISODate() ?? date,
     ...(canInclude(item) && stories[item.id] && { stories: true }),
   }));
+  for (const [index, document] of selectedDocuments.entries()) {
+    planned.push({
+      itemId: document.id,
+      linkedinDocument: true,
+      linkedinRevision: document.revision,
+      day:
+        monday
+          .plus({ days: choices[`pdf-${document.id}`] ?? (selection.length + index) % 7 })
+          .toISODate() ?? date,
+    });
+  }
   async function share() {
     if (!valid || busy || created || !planned[0]) return;
     setError(null);
@@ -130,6 +163,20 @@ function WeekCalendar({
                 {day.toFormat("ccc, d LLL")}
               </time>
               <div className="min-w-0 flex-1 space-y-2">
+                {documents
+                  .filter((doc) => doc.linkedinReviewDay === dayId)
+                  .map((doc) => (
+                    <div key={doc.id} className="flex flex-wrap items-center gap-2">
+                      <Link
+                        className="break-words font-medium text-accent hover:underline"
+                        href={`/${locale}/content/${doc.id}`}
+                      >
+                        {doc.title}
+                      </Link>
+                      <span className="break-words text-fg-secondary">{t("pdf")}</span>
+                      <StatusBadge status="draft">{t("reserved")}</StatusBadge>
+                    </div>
+                  ))}
                 {items.flatMap((item) =>
                   item.deliveries.map((delivery) => {
                     const reserved = item.reviewDay === dayId;
@@ -174,6 +221,76 @@ function WeekCalendar({
           );
         })}
       </ol>
+      {canManage && !created && documents.length > 0 && (
+        <fieldset className="space-y-2" disabled={busy}>
+          <legend className="text-sm font-semibold text-fg">{t("pdf")}</legend>
+          {documents.map((doc) => {
+            const checked = picked[doc.id] === doc.revision;
+            const key = `pdf-${doc.id}`;
+            return (
+              <div key={doc.id} className="grid gap-2 sm:grid-cols-2 sm:items-end">
+                <label className="flex min-h-11 items-center gap-2 break-words text-sm text-fg">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0"
+                    checked={checked}
+                    disabled={
+                      !!doc.linkedinReviewDay ||
+                      (!checked && (total >= 10 || (!!brandId && brandId !== doc.brandId)))
+                    }
+                    onChange={(event) => {
+                      const next = { ...picked };
+                      if (event.target.checked) next[doc.id] = doc.revision;
+                      else delete next[doc.id];
+                      setPicked(next);
+                    }}
+                  />
+                  <span>
+                    {doc.title} · {doc.pageName ?? t("noPage")} ·{" "}
+                    {t("revision", { number: doc.revision })}
+                    {doc.linkedinReviewDay && (
+                      <>
+                        {" "}
+                        · {t("reserved")}{" "}
+                        <time dateTime={doc.linkedinReviewDay}>{doc.linkedinReviewDay}</time>
+                      </>
+                    )}
+                  </span>
+                </label>
+                {checked && (
+                  <Select
+                    label={t("day", { title: doc.title })}
+                    className="min-h-11 min-w-0"
+                    value={
+                      planned.find((item) => item.itemId === doc.id && item.linkedinDocument)?.day
+                    }
+                    onChange={(event) => {
+                      const offset = event.target.selectedIndex;
+                      setChoices((prev) => ({ ...prev, [key]: offset }));
+                    }}
+                  >
+                    {days.map((day) => (
+                      <option key={day.toISODate()} value={day.toISODate() ?? ""}>
+                        {day.toFormat("cccc, d LLL")}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+            );
+          })}
+          {invalidRevision && (
+            <p role="alert" className="text-sm text-danger">
+              {te("linkedin_document_changed")}
+            </p>
+          )}
+          {Object.keys(picked).length > 0 && (
+            <Button variant="ghost" onClick={() => setPicked({})}>
+              {t("clearPdf")}
+            </Button>
+          )}
+        </fieldset>
+      )}
       {created ? (
         <>
           <p className="text-sm font-semibold text-fg">
@@ -185,7 +302,7 @@ function WeekCalendar({
           />
         </>
       ) : (
-        selectedIds.length > 0 &&
+        (selectedIds.length > 0 || selectedDocuments.length > 0) &&
         (valid ? (
           <>
             {selection.map((item, index) => (

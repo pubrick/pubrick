@@ -142,6 +142,8 @@ export const API_ERROR_CODES = [
   "content_images_changed",
   "instagram_carousel_changed",
   "linkedin_document_changed",
+  "linkedin_document_render_failed",
+  "linkedin_delivery_locked",
   "instagram_studio_changed",
   "instagram_studio_media_required",
   "instagram_studio_export_failed",

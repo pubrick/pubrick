@@ -1,7 +1,7 @@
 "use client";
 import type { MediaAssetDto } from "@pubrick/shared";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { api, errorMessage } from "@/lib/api";
@@ -154,7 +154,8 @@ export function StudioMediaPicker({
 }
 
 export function useStudioNavigationGuard(dirty: boolean, message: string) {
-  useEffect(() => {
+  // Stop intercepting links in the same commit that shows the saved state.
+  useLayoutEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();

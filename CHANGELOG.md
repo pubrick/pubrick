@@ -7,6 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- Share LinkedIn PDFs in a guest review week, approve a version and publish
+  directly to a company Page. The workspace archive includes the queued PDF.
+- Enable [Page analytics](docs/publication-results.md#linkedin-page-analytics)
+  for confirmed posts and export organic impressions separately from views.
+
 - Connect a [LinkedIn company Page](docs/linkedin.md) and publish approved public text. Pubrick verifies the selected Page and permission to post before sending.
 - Adapt saved Instagram slides into a [LinkedIn PDF carousel](docs/linkedin.md#prepare-a-pdf-carousel). Review the document independently, download it and copy its post text for manual upload.
 

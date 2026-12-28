@@ -19,6 +19,7 @@ const record = { revision: 3, caption: "From our studio.", slides: [first, secon
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
   api: vi.fn(),
+  apiBlob: vi.fn(async () => new Blob(["jpeg"])),
 }));
 vi.mock("@/lib/instagram-carousel-export", () => ({
   CarouselTextOverflowError: class CarouselTextOverflowError extends Error {},
@@ -243,6 +244,39 @@ describe("LinkedIn document handoff", () => {
     documentTitle: "A closer look",
   };
   const path = "/api/content/post/linkedin-document";
+  it("confirms the exact Page and revision before queueing a single delivery", async () => {
+    const send = vi.fn();
+    vi.mocked(api).mockImplementation(async (route, init) => {
+      if (route === path) return pdf as never;
+      if (route === `${path}/publish`) {
+        send(init?.method, JSON.parse(String(init?.body)));
+        return { deliveryItemId: "queued" } as never;
+      }
+      return [
+        {
+          id: "1",
+          platform: "linkedin",
+          connectionTarget: urn,
+          connection: { account: "Museum", state: "connected" },
+        },
+      ] as never;
+    });
+    render(<LinkedInDocumentCard {...input} linkedin={{ canApprove: true }} />);
+    fireEvent.click(screen.getByText("Edit LinkedIn PDF"));
+    const open = await screen.findByRole("button", { name: "Publish to LinkedIn" });
+    fireEvent.click(open);
+    expect(screen.getByText(/public post for Museum .*42/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
+    expect(await screen.findByRole("link", { name: "View delivery status" })).toHaveAttribute(
+      "href",
+      "/en/content/queued",
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith("POST", { expectedRevision: 3 });
+    expect(screen.queryByRole("button", { name: "Publish to LinkedIn" })).toBeNull();
+  });
   it("rechecks the reviewed revision before copying and blocks stale downloads", async () => {
     vi.mocked(api).mockImplementation(async (route) => {
       if (route === path) return pdf as never;

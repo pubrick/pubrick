@@ -17,6 +17,7 @@ export interface ExportSnapshot {
   signal: AbortSignal;
   organization: { id: string; name: string; slug: string; createdAt: Date };
   members: () => AsyncIterable<Record<string, unknown>>;
+  linkedinDocuments: () => AsyncIterable<Record<string, unknown>>;
   capturedAt: Date;
   rows: (policy: ExportTable) => AsyncIterable<Record<string, unknown>>;
 }
@@ -84,9 +85,12 @@ export class WorkspaceExportRepository implements OnModuleDestroy {
       );
       if (!lock.rows[0]?.acquired)
         throw new ServiceUnavailableException("An export for this workspace is already running.");
-      const streamRows = async function* (query: { sql: string; params: unknown[] }) {
+      const streamRows = async function* (
+        query: { sql: string; params: unknown[] },
+        batchSize = 100,
+      ) {
         signal.throwIfAborted();
-        const cursor = client.query(new QueryStream(query.sql, query.params, { batchSize: 100 }));
+        const cursor = client.query(new QueryStream(query.sql, query.params, { batchSize }));
         const abort = () => cursor.destroy(new Error("Workspace export cancelled."));
         signal.addEventListener("abort", abort, { once: true });
         try {
@@ -102,6 +106,12 @@ export class WorkspaceExportRepository implements OnModuleDestroy {
       const membersQuery = dialect.sqlToQuery(sql`
         SELECT user_id AS "userId", role, created_at AS "createdAt"
         FROM ${schema.member} WHERE organization_id = ${orgId} ORDER BY id`);
+      // Each retained PDF can be 25 MB. Keep it out of NDJSON and fetch only one
+      // delivery per cursor batch on this same authorized repeatable-read client.
+      const deliveries = schema.linkedinDocumentDeliveries;
+      const documentsQuery = dialect.sqlToQuery(sql`
+        SELECT ${deliveries.deliveryItemId} AS "deliveryItemId", ${deliveries.sha256}, ${deliveries.pdf}
+        FROM ${deliveries} WHERE ${deliveries.orgId} = ${orgId}`);
       const result = await consume({
         signal,
         organization: {
@@ -111,6 +121,7 @@ export class WorkspaceExportRepository implements OnModuleDestroy {
           createdAt: owner.createdAt,
         },
         members: () => streamRows(membersQuery),
+        linkedinDocuments: () => streamRows(documentsQuery, 1),
         capturedAt: owner.capturedAt,
         rows: async function* (policy) {
           signal.throwIfAborted();

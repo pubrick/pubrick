@@ -57,6 +57,20 @@ export const clientReviewGuestSchema = z.object({
   preview: z.object({
     title: z.string(),
     body: z.string(),
+    linkedinDocument: z
+      .object({
+        revision: z.number().int().positive(),
+        pageName: z.string().nullable(),
+        pageId: z
+          .string()
+          .regex(/^[1-9][0-9]{0,30}$/)
+          .nullable(),
+        slides: z
+          .array(z.object({ text: z.string(), hasImage: z.boolean() }))
+          .min(2)
+          .max(10),
+      })
+      .optional(),
     channels: z.array(
       z.object({
         name: z.string(),
@@ -128,11 +142,19 @@ export const clientReviewWeekCreateSchema = clientReviewCreateSchema
   .extend({
     items: z
       .array(
-        z.strictObject({
-          itemId: z.uuid(),
-          day: z.iso.date(),
-          stories: z.boolean().optional(),
-        }),
+        z
+          .strictObject({
+            itemId: z.uuid(),
+            day: z.iso.date(),
+            stories: z.boolean().optional(),
+            linkedinDocument: z.literal(true).optional(),
+            linkedinRevision: z.number().int().positive().optional(),
+          })
+          .refine((item) =>
+            item.linkedinDocument
+              ? !!item.linkedinRevision && !item.stories
+              : !item.linkedinRevision,
+          ),
       )
       .min(1)
       .max(10),
@@ -140,11 +162,15 @@ export const clientReviewWeekCreateSchema = clientReviewCreateSchema
   .strict()
   .refine(
     ({ items }) =>
-      new Set(items.map((item) => item.itemId.toLowerCase())).size === items.length &&
-      new Set(items.map((item) => weekStart(item.day))).size === 1,
+      new Set(items.map((item) => `${item.itemId.toLowerCase()}:${!!item.linkedinDocument}`))
+        .size === items.length && new Set(items.map((item) => weekStart(item.day))).size === 1,
     { path: ["items"], message: "Choose distinct posts within one Monday–Sunday week." },
   );
 export type ClientReviewWeekCreate = z.infer<typeof clientReviewWeekCreateSchema>;
+
+export const clientReviewWeekRefreshSchema = z.strictObject({
+  expectedRevision: z.number().int().positive().optional(),
+});
 
 export const clientReviewWeekGuestSchema = z.object({
   expiresAt: z.iso.datetime(),
@@ -153,6 +179,7 @@ export const clientReviewWeekGuestSchema = z.object({
       z.object({
         day: z.iso.date(),
         token: clientReviewCreatedSchema.shape.token.nullable(),
+        linkedinDocument: z.literal(true).optional(),
         closed: z.boolean().optional(),
       }),
     )

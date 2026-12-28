@@ -1,5 +1,11 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
-import { instagramGrantSql, schema, withTenantResourceAdmission } from "@pubrick/db";
+import {
+  instagramGrantSql,
+  linkedinGrantSql,
+  linkedinPageSql,
+  schema,
+  withTenantResourceAdmission,
+} from "@pubrick/db";
 import { getPublisher, getStagedPublisher, type VerifyResult } from "@pubrick/integrations";
 import {
   type ChannelCreate,
@@ -24,6 +30,7 @@ import { env, linkedinApplication, metaApplications } from "../env";
 import { holdOrganization } from "../organization-lock";
 import { QueueService } from "../queue/queue.service";
 import { tenantQuotaMode, withQuotaErrors } from "../tenant-quota";
+import { authorizeLinkedinManager } from "./linkedin-connections.repository";
 import { authorizeMetaManager } from "./meta-connections.repository";
 
 // Explicit allowlist: `credentialsEncrypted` is a column on this table, and a
@@ -49,6 +56,7 @@ const PUBLIC_COLUMNS = {
     'connectedAt', ${schema.channels.connectionConnectedAt}, 'disconnectedAt', ${schema.channels.connectionDisconnectedAt}
   ) else null end`,
   metricsAutoRefresh: schema.channels.metricsAutoRefresh,
+  linkedinInsightsEnabled: schema.channels.linkedinInsightsEnabled,
   createdAt: schema.channels.createdAt,
   /**
    * Returned because it is the only thing that answers "when was this
@@ -252,15 +260,15 @@ export class ChannelsRepository {
    */
   async update(orgId: string, id: string, data: ChannelUpdate) {
     return db.transaction(async (tx) => {
-      if (data.metricsAutoRefresh !== undefined) {
+      if (data.metricsAutoRefresh !== undefined || data.linkedinInsightsEnabled !== undefined) {
         const [account] = await tx
-          .select({ brandId: schema.channels.brandId })
+          .select({ brandId: schema.channels.brandId, platform: schema.channels.platform })
           .from(schema.channels)
           .where(
             and(
               eq(schema.channels.id, id),
               eq(schema.channels.orgId, orgId),
-              eq(schema.channels.platform, "instagram_native"),
+              inArray(schema.channels.platform, ["instagram_native", "linkedin"]),
             ),
           );
         if (account) {
@@ -268,7 +276,9 @@ export class ChannelsRepository {
             sql`select pg_advisory_xact_lock(${RUN_ADMISSION_LOCK_NAMESPACE}, hashtext(${orgId}))`,
           );
           await holdOrganization(tx, orgId);
-          await authorizeMetaManager(tx, orgId, account.brandId);
+          if (account.platform === "linkedin")
+            await authorizeLinkedinManager(tx, orgId, account.brandId);
+          else await authorizeMetaManager(tx, orgId, account.brandId);
         }
       }
       // No adaptation write follows: NO KEY UPDATE stays compatible with
@@ -277,6 +287,9 @@ export class ChannelsRepository {
         .select({
           platform: schema.channels.platform,
           connectionTarget: schema.channels.connectionTarget,
+          linkedinPage: linkedinPageSql(),
+          linkedinGrant: linkedinGrantSql(Boolean(linkedinApplication), undefined, false),
+          enabled: schema.channels.linkedinInsightsEnabled,
           insights: instagramGrantSql(metaApplications.instagram_native?.clientId),
         })
         .from(schema.channels)
@@ -290,8 +303,21 @@ export class ChannelsRepository {
           channel.platform === "linkedin" ? "linkedin_oauth_required" : "meta_oauth_required",
           "Reconnect this account through authorization; tokens cannot be pasted",
         );
-      if (data.metricsAutoRefresh === true && channel.platform !== "vk" && !channel.insights)
-        throw new BadRequestException("Automatic metrics require VK or Instagram Insights access");
+      if (data.linkedinInsightsEnabled !== undefined && !channel.linkedinPage)
+        throw badRequest("invalid_request", "LinkedIn analytics require a company Page");
+      if (data.linkedinInsightsEnabled && !channel.linkedinGrant)
+        throw conflict("linkedin_reconnect_required", "Reconnect this LinkedIn Page first");
+      const linkedinAccess =
+        channel.linkedinGrant && (data.linkedinInsightsEnabled ?? channel.enabled);
+      if (
+        data.metricsAutoRefresh === true &&
+        channel.platform !== "vk" &&
+        !channel.insights &&
+        !linkedinAccess
+      )
+        throw new BadRequestException(
+          "Automatic metrics require a supported channel and permission",
+        );
       if (data.credentials !== undefined) {
         const nextTarget = credentialTarget(channel.platform, data.credentials);
         if (nextTarget !== null && nextTarget !== channel.connectionTarget)
@@ -304,6 +330,12 @@ export class ChannelsRepository {
         .update(schema.channels)
         .set({
           ...(data.name === undefined ? {} : { name: data.name }),
+          ...(data.linkedinInsightsEnabled === undefined
+            ? {}
+            : {
+                linkedinInsightsEnabled: data.linkedinInsightsEnabled,
+                ...(!data.linkedinInsightsEnabled && { metricsAutoRefresh: false }),
+              }),
           ...(data.metricsAutoRefresh === undefined
             ? {}
             : { metricsAutoRefresh: data.metricsAutoRefresh }),

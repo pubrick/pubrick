@@ -1,6 +1,7 @@
 import { CLIENT_REVIEW_VERDICTS, type StoryReview } from "@pubrick/shared";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   date,
   index,
@@ -30,6 +31,7 @@ export const clientReviewLinks = pgTable(
     /** Optional week membership. A refresh rotates the item capability under the same week. */
     seriesHash: text("series_hash"),
     reviewDay: date("review_day"),
+    linkedinDocument: boolean("linkedin_document").notNull().default(false),
     storyReview: jsonb("story_review").$type<StoryReview>(),
     /** SHA-256 of the exact master, cover, channel, and adaptation preview. */
     snapshotHash: text("snapshot_hash").notNull(),
@@ -57,8 +59,12 @@ export const clientReviewLinks = pgTable(
       t.id.desc(),
     ),
     uniqueIndex("client_review_links_one_live_per_item_idx")
-      .on(t.orgId, t.contentItemId)
+      .on(t.orgId, t.contentItemId, t.linkedinDocument)
       .where(sql`${t.revokedAt} IS NULL`),
+    check(
+      "client_review_links_linkedin_check",
+      sql`not ${t.linkedinDocument} or (${t.seriesHash} is not null and ${t.storyReview} is null)`,
+    ),
     check("client_review_links_token_hash_check", sql`length(${t.tokenHash}) = 64`),
     check("client_review_links_snapshot_hash_check", sql`length(${t.snapshotHash}) = 64`),
     check(

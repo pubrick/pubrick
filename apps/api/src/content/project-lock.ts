@@ -5,7 +5,7 @@ import type { db } from "../db";
 
 const { contentItems } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-export async function lockProjectItem(tx: Tx, orgId: string, contentItemId: string) {
+async function lockProjectParents(tx: Tx, orgId: string, contentItemId: string) {
   // Parent deletes can reach the media branch of their cascade before
   // content. Admit the write before locking children in either branch.
   const [organization] = await tx
@@ -24,6 +24,17 @@ export async function lockProjectItem(tx: Tx, orgId: string, contentItemId: stri
     .where(and(eq(schema.brands.orgId, orgId), eq(contentItems.id, contentItemId)))
     .for("key share", { of: schema.brands });
   if (!brand) throw notFound("content_not_found", "Content item not found");
+  return brand.id;
+}
+
+export async function lockProjectItem(
+  tx: Tx,
+  orgId: string,
+  contentItemId: string,
+  beforeItem?: (brandId: string) => Promise<void>,
+) {
+  const brandId = await lockProjectParents(tx, orgId, contentItemId);
+  await beforeItem?.(brandId);
   // This row exists before a project is created and serializes first saves.
   const [item] = await tx
     .select({ brandId: contentItems.brandId, status: contentItems.status })

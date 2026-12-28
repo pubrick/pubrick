@@ -92,6 +92,9 @@ importers:
       jsdom:
         specifier: ^30.1.1
         version: 30.1.1(@noble/hashes@2.3.0)
+      jspdf:
+        specifier: 4.2.1
+        version: 4.2.1
       lru-cache:
         specifier: 11.5.3
         version: 11.5.3
@@ -256,9 +259,6 @@ importers:
       html-escaper:
         specifier: ^3.0.3
         version: 3.0.3
-      jspdf:
-        specifier: 4.2.1
-        version: 4.2.1
       luxon:
         specifier: 3.7.2
         version: 3.7.2

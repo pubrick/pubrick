@@ -4,6 +4,9 @@ import {
   type BillingTransaction,
   instagramGrantSql,
   instagramReceiptSql,
+  linkedinGrantSql,
+  linkedinPageSql,
+  linkedinReceiptSql,
   schema,
 } from "@pubrick/db";
 import {
@@ -25,7 +28,7 @@ import { and, desc, eq, type SQLWrapper, sql } from "drizzle-orm";
 import { z } from "zod";
 import { badRequest, notFound } from "../api-error";
 import { db } from "../db";
-import { metaApplications } from "../env";
+import { linkedinApplication, metaApplications } from "../env";
 
 const cursorSchema = z.strictObject({
   version: z.literal(1),
@@ -37,6 +40,8 @@ type Aggregate = {
   assertedCount: string;
   measuredCount: string;
   staleCount: string;
+  impressions: string | null;
+  impressionsCount: string;
   views: string | null;
   likes: string | null;
   comments: string | null;
@@ -107,6 +112,8 @@ function aggregateColumns(now: Date) {
     count(p.asserted_at)::text as "assertedCount",
     count(*) filter (where m.status = 'available')::text as "measuredCount",
     count(*) filter (where m.status = 'available' and m.checked_at < ${new Date(now.getTime() - 86_400_000)})::text as "staleCount",
+    sum(case when m.status = 'available' then m.impressions end)::text as impressions,
+    count(m.impressions) filter (where m.status = 'available')::text as "impressionsCount",
     sum(case when m.status = 'available' then m.views end)::text as views,
     sum(case when m.status = 'available' then m.likes end)::text as likes,
     sum(case when m.status = 'available' then m.comments end)::text as comments,
@@ -123,12 +130,14 @@ function summary(row: Aggregate): PublicationResultsSummary {
     measuredCount: Number(row.measuredCount),
     staleCount: Number(row.staleCount),
     totals: {
+      ...(row.impressions !== null && { impressions: Number(row.impressions) }),
       views: row.views === null ? null : Number(row.views),
       likes: row.likes === null ? null : Number(row.likes),
       comments: row.comments === null ? null : Number(row.comments),
       shares: row.shares === null ? null : Number(row.shares),
     },
     observedCounts: {
+      ...(row.impressions !== null && { impressions: Number(row.impressionsCount) }),
       views: Number(row.viewsCount),
       likes: Number(row.likesCount),
       comments: Number(row.commentsCount),
@@ -162,7 +171,9 @@ async function postRows(
     .select({
       id: p.id,
       instagramFormat: instagramReceiptSql(),
-      grant: instagramGrantSql(metaApplications.instagram_native?.clientId),
+      linkedinPage: linkedinPageSql(),
+      linkedinReceipt: linkedinReceiptSql(),
+      grant: sql<boolean>`(${instagramGrantSql(metaApplications.instagram_native?.clientId)} or ${linkedinGrantSql(Boolean(linkedinApplication))})`,
       sourceId: sql<string | null>`case when ${c.platform}='instagram_native' then coalesce((
         select source.id from pipeline_runs r
           join run_source_lineage l on l.org_id=r.org_id and l.brand_id=r.brand_id and l.derived_run_id=r.id
@@ -184,6 +195,7 @@ async function postRows(
       metrics: {
         status: m.status,
         checkedAt: m.checkedAt,
+        impressions: m.impressions,
         views: m.views,
         likes: m.likes,
         comments: m.comments,
@@ -226,9 +238,9 @@ async function postRows(
 }
 function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): PublicationResultRow {
   const insightsAccess =
-    row.platform !== "instagram_native"
+    row.platform !== "instagram_native" && !row.linkedinPage
       ? undefined
-      : !row.channelId || !row.instagramFormat
+      : !row.channelId || (!row.instagramFormat && !row.linkedinReceipt)
         ? "unavailable"
         : row.grant
           ? "granted"
@@ -236,6 +248,7 @@ function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): Pub
   const available = row.metrics?.status === "available";
   return {
     id: row.id,
+    ...(row.linkedinPage && { linkedinPage: true }),
     ...(row.instagramFormat ? { instagramFormat: row.instagramFormat } : {}),
     ...(row.sourceId ? { sourceId: row.sourceId } : {}),
     ...(insightsAccess ? { insightsAccess } : {}),
@@ -252,6 +265,8 @@ function post(row: Awaited<ReturnType<typeof postRows>>[number], now: Date): Pub
       status: row.metrics?.status ?? "not_collected",
       stale: row.metrics !== null && now.getTime() - row.metrics.checkedAt.getTime() > 86_400_000,
       checkedAt: row.metrics?.checkedAt.toISOString() ?? null,
+      ...(available &&
+        row.metrics?.impressions != null && { impressions: row.metrics.impressions }),
       views: available ? (row.metrics?.views ?? null) : null,
       likes: available ? (row.metrics?.likes ?? null) : null,
       comments: available ? (row.metrics?.comments ?? null) : null,
@@ -327,11 +342,18 @@ export class PublicationResultsRepository {
           row.format ? [{ format: row.format, summary: summary(row) }] : [],
         );
         const channelRows = await tx.execute<
-          Aggregate & { id: string | null; name: string; platform: string; granted: boolean }
+          Aggregate & {
+            id: string | null;
+            name: string;
+            platform: string;
+            granted: boolean;
+            linkedinPage: boolean;
+          }
         >(sql`
         select c.id, coalesce(c.name, p.channel_name, 'Removed channel') as name,
           coalesce(c.platform, p.channel_platform, 'unknown') as platform,
-          bool_or(${instagramGrantSql(metaApplications.instagram_native?.clientId, sql.identifier("c"))}) as granted, ${aggregateColumns(now)}
+          bool_or(${linkedinPageSql(sql.identifier("c"))}) as "linkedinPage",
+          bool_or(${instagramGrantSql(metaApplications.instagram_native?.clientId, sql.identifier("c"))} or ${linkedinGrantSql(Boolean(linkedinApplication), sql.identifier("c"))}) as granted, ${aggregateColumns(now)}
         ${joins(orgId)} where ${cohort(orgId, brandId, query)}
         group by c.id, coalesce(c.name, p.channel_name, 'Removed channel'), coalesce(c.platform, p.channel_platform, 'unknown')
         order by name, platform, c.id nulls last`);
@@ -356,6 +378,7 @@ export class PublicationResultsRepository {
             name: row.name,
             platform: row.platform,
             archived: row.id === null,
+            ...(row.linkedinPage && { linkedinPage: true }),
             canCollectMetrics: row.id !== null && (row.platform === "vk" || row.granted),
             summary: summary(row),
           })),
@@ -411,6 +434,7 @@ export class PublicationResultsRepository {
               stale: value.metrics.stale,
               ...Object.fromEntries(RESULT_COUNTERS.map((key) => [key, value.metrics[key] ?? ""])),
               instagram_format: value.instagramFormat ?? "",
+              impressions: value.metrics.impressions ?? "",
             };
           }),
           {
@@ -429,6 +453,7 @@ export class PublicationResultsRepository {
               "stale",
               ...RESULT_COUNTERS,
               "instagram_format",
+              "impressions",
             ],
             bom: true,
             escape_formulas: true,

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createDb, schema } from "@pubrick/db";
 import { encryptJson } from "@pubrick/shared";
 import { and, eq } from "drizzle-orm";
@@ -75,7 +75,15 @@ describe.skipIf(!url)("LinkedIn final connection/send claim fence (real database
     if (attempt === null) throw new Error("fixture attempt missing");
     const claim = await repo.claimSend(orgId, adaptation.id, attempt);
     if (!claim) throw new Error("fixture send claim missing");
-    return { orgId, channelId: channel.id, adaptationId: adaptation.id, claim, ciphertext };
+    return {
+      orgId,
+      brandId: brand.id,
+      deliveryItemId: item.id,
+      channelId: channel.id,
+      adaptationId: adaptation.id,
+      claim,
+      ciphertext,
+    };
   }
   type Fixture = Awaited<ReturnType<typeof fixture>>;
   const current = (row: Fixture) =>
@@ -87,6 +95,29 @@ describe.skipIf(!url)("LinkedIn final connection/send claim fence (real database
       row.adaptationId,
       row.claim,
     );
+  it("loads the exact PDF bytes only for the owning delivery and workspace", async () => {
+    const { orgId, brandId, deliveryItemId, adaptationId } = await fixture();
+    const pdf = Buffer.from("%PDF-1.3\n%fixture");
+    const sha256 = createHash("sha256").update(pdf).digest("hex");
+    expect((await repo.load(orgId, adaptationId))?.linkedinDelivery).toBeNull();
+    await direct.db.insert(schema.linkedinDocumentDeliveries).values({
+      orgId,
+      brandId,
+      deliveryItemId,
+      adaptationId,
+      sourceItemId: randomUUID(),
+      revision: 1,
+      title: "Workshop notes",
+      caption: "Reviewed text",
+      pageUrn: "urn:li:organization:42",
+      pageName: "Studio",
+      pdf,
+      sha256,
+    });
+    const row = await repo.load(orgId, adaptationId);
+    expect(row?.linkedinDelivery).toMatchObject({ adaptationId, pdf, sha256 });
+    expect(await repo.load(randomUUID(), adaptationId)).toBeUndefined();
+  });
   it("reads the exact encrypted bag and generation together and accepts the active matching send", async () => {
     const row = await fixture();
     expect(await repo.managedCredentialSnapshot(row.orgId, row.channelId)).toEqual({

@@ -179,6 +179,7 @@ function hasAcceptedRecord(adaptation: Adaptation): adaptation is Adaptation & {
 }
 
 type ContentItem = {
+  linkedinDelivery?: { sourceItemId: string; revision: number; pageName: string; title: string };
   id: string;
   brandId: string;
   coverMediaId: string | null;
@@ -259,6 +260,7 @@ function scheduledDeliveryFingerprint(item: ContentItem): string {
 
 /** Match the API's edit gate for a channel and its parent post. */
 function canEditChannel(item: ContentItem, adaptation: Adaptation): boolean {
+  if (item.linkedinDelivery) return false;
   return (
     ["draft", "partially_published", "rejected", "failed"].includes(item.status) &&
     ["pending", "failed"].includes(adaptation.status)
@@ -336,6 +338,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
     requestedIntentValue === "reject"
       ? requestedIntentValue
       : null;
+  const pdf = useTranslations("LinkedInDocument");
   const t = useTranslations("Publish");
   const composer = useTranslations("Composer");
   const tm = useTranslations("Media");
@@ -2613,35 +2616,36 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
         </p>
       )}
 
-      <Card
-        id="review-draft"
-        tabIndex={-1}
-        className="mb-6 focus:outline-2 focus:outline-offset-2 focus:outline-accent"
-      >
-        {canManageDraft &&
-          (CONTENT_REUSE_ELIGIBLE_STATUSES as readonly string[]).includes(item.status) && (
-            <ReuseSourceAction
-              dirty={draftMoved || richDirty || masterConflict || dirtyAdaptationIds.length > 0}
-              busy={bodySaveBusy || Object.values(overrideSaveBusy).some(Boolean)}
-              save={async () => {
-                if ((draftMoved || richDirty || masterConflict) && !(await saveBody()))
-                  return false;
-                for (const adaptationId of dirtyAdaptationIds) {
-                  if (!(await saveOverride(adaptationId))) return false;
-                }
-                return true;
-              }}
-              navigate={() => router.push(`/${locale}/content/new?source=${item.id}`)}
-            />
+      {!item.linkedinDelivery && (
+        <Card
+          id="review-draft"
+          tabIndex={-1}
+          className="mb-6 focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+        >
+          {canManageDraft &&
+            (CONTENT_REUSE_ELIGIBLE_STATUSES as readonly string[]).includes(item.status) && (
+              <ReuseSourceAction
+                dirty={draftMoved || richDirty || masterConflict || dirtyAdaptationIds.length > 0}
+                busy={bodySaveBusy || Object.values(overrideSaveBusy).some(Boolean)}
+                save={async () => {
+                  if ((draftMoved || richDirty || masterConflict) && !(await saveBody()))
+                    return false;
+                  for (const adaptationId of dirtyAdaptationIds) {
+                    if (!(await saveOverride(adaptationId))) return false;
+                  }
+                  return true;
+                }}
+                navigate={() => router.push(`/${locale}/content/new?source=${item.id}`)}
+              />
+            )}
+          <SourceStrip input={item.runInput} internalSource={item.internalSource} />
+          <PostCostReceipt contentItemId={item.id} />
+          {item.linkPolicyWebsite && (
+            <p className="mb-4 text-sm text-fg-secondary">
+              {t("linkPolicyApplied", { website: item.linkPolicyWebsite })}
+            </p>
           )}
-        <SourceStrip input={item.runInput} internalSource={item.internalSource} />
-        <PostCostReceipt contentItemId={item.id} />
-        {item.linkPolicyWebsite && (
-          <p className="mb-4 text-sm text-fg-secondary">
-            {t("linkPolicyApplied", { website: item.linkPolicyWebsite })}
-          </p>
-        )}
-        {/*
+          {/*
           WHAT EDITING COSTS ON A HALF-SENT POST, said before it is paid.
 
           `PATCH /api/content/:id` rewrites `content_items.body` and files the
@@ -2657,17 +2661,17 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
           editor rather than beside Save so it is read before the typing, not
           after it.
         */}
-        {item.status === "partially_published" && liveChannels.length > 0 && (
-          <p className="mb-3 text-sm text-fg-tertiary">
-            {t("editAfterDelivery", {
-              channels: liveChannels.map((a) => channelLabel(a.channelId)).join(", "),
-            })}
-          </p>
-        )}
-        <div ref={editorRef}>
-          <h2 className="mb-2 text-lg font-semibold text-fg">{composer("masterTitle")}</h2>
-          {composerStatus(masterComposerState, "master")}
-          {/*
+          {item.status === "partially_published" && liveChannels.length > 0 && (
+            <p className="mb-3 text-sm text-fg-tertiary">
+              {t("editAfterDelivery", {
+                channels: liveChannels.map((a) => channelLabel(a.channelId)).join(", "),
+              })}
+            </p>
+          )}
+          <div ref={editorRef}>
+            <h2 className="mb-2 text-lg font-semibold text-fg">{composer("masterTitle")}</h2>
+            {composerStatus(masterComposerState, "master")}
+            {/*
             ONE control, in the card's header, always mounted — never a toolbar
             that appears out of a selection. A control that materialises where
             the pointer happens to be has no fixed place (constitution: one
@@ -2681,163 +2685,194 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             child borrows `buttonClasses` rather than being a `<Button>`, or the
             two would nest and the markup would be invalid.
           */}
-          <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-            {richSupported && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={activateRichEditor}
-                disabled={isArchived}
-              >
-                {t(richMode ? "richEditor.plainMode" : "richEditor.formatMode")}
-              </Button>
-            )}
-            {/*
+            <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+              {richSupported && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={activateRichEditor}
+                  disabled={isArchived}
+                >
+                  {t(richMode ? "richEditor.plainMode" : "richEditor.formatMode")}
+                </Button>
+              )}
+              {/*
               ALWAYS MOUNTED, hidden only when there is nothing to say. It is a
               live region (a round trip starts and ends without anything else
               on screen moving), it is where focus is handed while one runs, and
               an element that unmounts can do neither.
             */}
-            <p
-              ref={refineStatusRef}
-              id={refineStatusId}
-              role="status"
-              tabIndex={-1}
-              className={
-                refineBlockedReason ? "text-sm text-fg-tertiary focus:outline-none" : "hidden"
-              }
-            >
-              {refineBlockedReason}
-            </p>
-            {canRefine ? (
-              <span ref={verbMenuRef}>
-                <Menu
-                  trigger={<span className={buttonClasses("secondary", "sm")}>{t("refine")}</span>}
-                  /*
-                   * The verbs come from `REFINE_VERBS`, the same array the
-                   * proposal table's CHECK constraint and the step's role lines
-                   * read. A fourth verb is one member there and four translated
-                   * labels here — never a fourth list to keep in step.
-                   */
-                  items={REFINE_VERBS.map((verb) => ({
-                    label: t(`refineVerb.${verb}`),
-                    onSelect: () => {
-                      if (!selection) return;
-                      void propose(verb, selection);
-                    },
-                  }))}
-                />
-              </span>
-            ) : (
-              /*
+              <p
+                ref={refineStatusRef}
+                id={refineStatusId}
+                role="status"
+                tabIndex={-1}
+                className={
+                  refineBlockedReason ? "text-sm text-fg-tertiary focus:outline-none" : "hidden"
+                }
+              >
+                {refineBlockedReason}
+              </p>
+              {canRefine ? (
+                <span ref={verbMenuRef}>
+                  <Menu
+                    trigger={
+                      <span className={buttonClasses("secondary", "sm")}>{t("refine")}</span>
+                    }
+                    /*
+                     * The verbs come from `REFINE_VERBS`, the same array the
+                     * proposal table's CHECK constraint and the step's role lines
+                     * read. A fourth verb is one member there and four translated
+                     * labels here — never a fourth list to keep in step.
+                     */
+                    items={REFINE_VERBS.map((verb) => ({
+                      label: t(`refineVerb.${verb}`),
+                      onSelect: () => {
+                        if (!selection) return;
+                        void propose(verb, selection);
+                      },
+                    }))}
+                  />
+                </span>
+              ) : (
+                /*
                 Described by the line above rather than merely sitting next to
                 it: "Refine, dimmed" with no reason is what a screen reader
                 otherwise announces, on the control whose whole job here is to
                 say why it cannot be pressed.
               */
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled
+                  aria-describedby={refineBlockedReason ? refineStatusId : undefined}
+                >
+                  {t("refine")}
+                </Button>
+              )}
+            </div>
+            {richMode && richDraft && richSupported && (
+              <RichMasterEditor
+                key={`${item.id}-${richEditorEpoch}`}
+                initialDocument={richDraft}
+                onChange={updateRichDraft}
+                readOnly={isArchived || (reloadComposerBusy && reloadComposerTarget === "master")}
+              />
+            )}
+            {richError && (
+              <p role="alert" className="mt-2 text-sm text-danger">
+                {richError}
+              </p>
+            )}
+            {richResetNotice && (
+              <p role="status" className="mt-2 text-sm text-fg-secondary">
+                {t("richEditor.formatReset")}
+              </p>
+            )}
+            <div className={richMode ? "mt-4" : undefined}>
+              <DimmedTextarea
+                id="body"
+                label={richMode ? t("richEditor.channelPreview") : t("bodyLabel")}
+                value={bodyDraft}
+                onChange={(body) => {
+                  setBodyDraft(body);
+                  if (body !== bodyDraft) {
+                    setRichDraft(null);
+                    setRichError(null);
+                  }
+                }}
+                readOnly={richMode}
+                disabled={isArchived || (reloadComposerBusy && reloadComposerTarget === "master")}
+                onSelectionChange={setSelection}
+                aiVersions={item.aiVersionBodies.item}
+                dimmed={lens}
+                maxLength={MAX_BODY_LENGTH}
+                showCount
+                rows={richMode ? 6 : 10}
+              />
+            </div>
+            <div className="mt-3">
               <Button
                 variant="secondary"
-                size="sm"
-                disabled
-                aria-describedby={refineBlockedReason ? refineStatusId : undefined}
+                onClick={saveBody}
+                className="min-h-11"
+                disabled={
+                  isArchived ||
+                  bodySaveBusy ||
+                  reloadComposerBusy ||
+                  (richSupported && richError !== null)
+                }
               >
-                {t("refine")}
+                {t("saveBody")}
               </Button>
-            )}
-          </div>
-          {richMode && richDraft && richSupported && (
-            <RichMasterEditor
-              key={`${item.id}-${richEditorEpoch}`}
-              initialDocument={richDraft}
-              onChange={updateRichDraft}
-              readOnly={isArchived || (reloadComposerBusy && reloadComposerTarget === "master")}
-            />
-          )}
-          {richError && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              {richError}
-            </p>
-          )}
-          {richResetNotice && (
-            <p role="status" className="mt-2 text-sm text-fg-secondary">
-              {t("richEditor.formatReset")}
-            </p>
-          )}
-          <div className={richMode ? "mt-4" : undefined}>
-            <DimmedTextarea
-              id="body"
-              label={richMode ? t("richEditor.channelPreview") : t("bodyLabel")}
-              value={bodyDraft}
-              onChange={(body) => {
-                setBodyDraft(body);
-                if (body !== bodyDraft) {
-                  setRichDraft(null);
-                  setRichError(null);
+            </div>
+            <VersionHistory
+              itemId={id}
+              currentBody={item.body}
+              draftBody={bodyDraft}
+              currentBodyRevision={item.bodyRevision}
+              currentRichBody={item.richBody ?? null}
+              unsavedFormatting={richDirty}
+              editable={["draft", "partially_published", "rejected", "failed"].includes(
+                item.status,
+              )}
+              onRichRestored={(document, revision) => {
+                setRichDraft(document);
+                setRichMode(document !== null);
+                setRichError(null);
+                setRichResetNotice(false);
+                setRichEditorEpoch((epoch) => epoch + 1);
+                if (masterBaseline.current) {
+                  masterBaseline.current = {
+                    ...masterBaseline.current,
+                    revision,
+                    richBody: document,
+                  };
                 }
               }}
-              readOnly={richMode}
-              disabled={isArchived || (reloadComposerBusy && reloadComposerTarget === "master")}
-              onSelectionChange={setSelection}
-              aiVersions={item.aiVersionBodies.item}
-              dimmed={lens}
-              maxLength={MAX_BODY_LENGTH}
-              showCount
-              rows={richMode ? 6 : 10}
+              onRestored={async (body) => {
+                setBodyDraft(body);
+                // The POST acknowledged this text and onRichRestored's exact
+                // revision/document. A later GET can already contain a teammate edit.
+                if (masterBaseline.current) {
+                  masterBaseline.current = { ...masterBaseline.current, body };
+                }
+                const latest = await fetchItem();
+                setMasterSaveConflict(false);
+                applyToItem(() => latest);
+              }}
             />
           </div>
-          <div className="mt-3">
-            <Button
-              variant="secondary"
-              onClick={saveBody}
-              className="min-h-11"
-              disabled={
-                isArchived ||
-                bodySaveBusy ||
-                reloadComposerBusy ||
-                (richSupported && richError !== null)
-              }
-            >
-              {t("saveBody")}
-            </Button>
-          </div>
-          <VersionHistory
-            itemId={id}
-            currentBody={item.body}
-            draftBody={bodyDraft}
-            currentBodyRevision={item.bodyRevision}
-            currentRichBody={item.richBody ?? null}
-            unsavedFormatting={richDirty}
-            editable={["draft", "partially_published", "rejected", "failed"].includes(item.status)}
-            onRichRestored={(document, revision) => {
-              setRichDraft(document);
-              setRichMode(document !== null);
-              setRichError(null);
-              setRichResetNotice(false);
-              setRichEditorEpoch((epoch) => epoch + 1);
-              if (masterBaseline.current) {
-                masterBaseline.current = {
-                  ...masterBaseline.current,
-                  revision,
-                  richBody: document,
-                };
-              }
-            }}
-            onRestored={async (body) => {
-              setBodyDraft(body);
-              // The POST acknowledged this text and onRichRestored's exact
-              // revision/document. A later GET can already contain a teammate edit.
-              if (masterBaseline.current) {
-                masterBaseline.current = { ...masterBaseline.current, body };
-              }
-              const latest = await fetchItem();
-              setMasterSaveConflict(false);
-              applyToItem(() => latest);
-            }}
-          />
-        </div>
-      </Card>
+        </Card>
+      )}
 
-      {canManageDraft && !isArchived && (
+      {item.linkedinDelivery && (
+        <Card id="review-draft" tabIndex={-1}>
+          <h2 className="font-semibold">{pdf("title")}</h2>
+          <p className="whitespace-pre-wrap break-words">{item.body}</p>
+          <p className="text-sm text-fg-secondary">{te("linkedin_delivery_locked")}</p>
+          <p>
+            {item.linkedinDelivery.title} &middot; {item.linkedinDelivery.pageName} &middot; v
+            {item.linkedinDelivery.revision}
+          </p>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <a
+              className="text-accent underline"
+              download
+              href={`/api/content/${item.id}/linkedin-document/receipt`}
+            >
+              {pdf("download")}
+            </a>
+            <Link
+              className="text-accent underline"
+              href={`/${locale}/content/${item.linkedinDelivery.sourceItemId}`}
+            >
+              {pdf("openSource")}
+            </Link>
+          </div>
+        </Card>
+      )}
+      {canManageDraft && !isArchived && !item.linkedinDelivery && (
         <>
           <InstagramCarousel
             key={item.id}
@@ -2856,6 +2891,16 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             body={item.body}
             linkedin={{
               canApprove: canDecideDelivery,
+              review: (revision, editsPending, onBlocked) => (
+                <ClientReviewLink
+                  itemId={item.id}
+                  revision={String(revision)}
+                  canCreate={!isArchived && !item.linkedinDelivery}
+                  editsPending={editsPending}
+                  linkedinDocument
+                  onBlocked={onBlocked}
+                />
+              ),
             }}
           />
           <InstagramStudio

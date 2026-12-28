@@ -12,6 +12,20 @@ describe("week review invitations", () => {
     const items = [sunday, monday];
     expect(clientReviewWeekCreateSchema.parse({ items })).toEqual({ items, expiresInHours: 72 });
   });
+  it("distinguishes a saved LinkedIn revision from the original, never from Stories alone", () => {
+    const pdf = { ...monday, linkedinDocument: true, linkedinRevision: 2 };
+    expect(clientReviewWeekCreateSchema.parse({ items: [monday, pdf] }).items).toEqual([
+      monday,
+      pdf,
+    ]);
+    for (const items of [
+      [pdf, pdf],
+      [{ ...pdf, stories: true }],
+      [{ ...monday, linkedinDocument: true }],
+      [{ ...monday, linkedinRevision: 2 }],
+    ])
+      expect(clientReviewWeekCreateSchema.safeParse({ items }).success).toBe(false);
+  });
   it("rejects repeated posts, impossible dates and mixed weeks", () => {
     for (const second of [
       monday,

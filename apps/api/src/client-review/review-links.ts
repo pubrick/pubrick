@@ -11,6 +11,8 @@ import {
 import type { db } from "../db";
 import { isReviewableInstagram, requireReviewableInstagram } from "./instagram-review-media";
 
+import { linkedinReview } from "./linkedin-review";
+
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type Reader = Tx | typeof db;
 
@@ -20,6 +22,7 @@ export const LINK_COLUMNS = {
   contentItemId: schema.clientReviewLinks.contentItemId,
   seriesHash: schema.clientReviewLinks.seriesHash,
   reviewDay: schema.clientReviewLinks.reviewDay,
+  linkedinDocument: schema.clientReviewLinks.linkedinDocument,
   storyReview: schema.clientReviewLinks.storyReview,
   snapshotHash: schema.clientReviewLinks.snapshotHash,
   expiresAt: schema.clientReviewLinks.expiresAt,
@@ -35,11 +38,19 @@ export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+export function reviewIsOpen(status: string, link: { linkedinDocument: boolean }) {
+  return link.linkedinDocument ? status !== "archived" : OPEN_ITEM_STATUSES.has(status);
+}
+
 export async function matchesReview(
   reader: Reader,
   snapshot: ReviewSnapshot,
-  link: { snapshotHash: string; storyReview: StoryReview | null },
+  link: { linkedinDocument: boolean; snapshotHash: string; storyReview: StoryReview | null },
 ) {
+  if (link.linkedinDocument)
+    return (
+      (await linkedinReview(reader, snapshot.orgId, snapshot.itemId))?.hash === link.snapshotHash
+    );
   return (
     snapshotHash(snapshot) === link.snapshotHash &&
     (await isReviewableInstagram(reader, snapshot, link.storyReview))
@@ -93,13 +104,23 @@ export async function lockItemForLink(
   return snapshot;
 }
 
-export async function lockReviewLinks(tx: Tx, orgId: string, itemIds: string[]) {
+export async function lockReviewLinks(
+  tx: Tx,
+  orgId: string,
+  itemIds: string[],
+  kind: "post" | "all" = "post",
+) {
   const links = schema.clientReviewLinks;
   return tx
     .select(LINK_COLUMNS)
     .from(links)
     .where(
-      and(eq(links.orgId, orgId), inArray(links.contentItemId, itemIds), isNull(links.revokedAt)),
+      and(
+        eq(links.orgId, orgId),
+        inArray(links.contentItemId, itemIds),
+        kind === "post" ? eq(links.linkedinDocument, false) : undefined,
+        isNull(links.revokedAt),
+      ),
     )
     .orderBy(asc(links.id))
     .for("update");

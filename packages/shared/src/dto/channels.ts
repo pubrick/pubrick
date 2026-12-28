@@ -205,10 +205,14 @@ export const channelUpdateSchema = z
     name: channelName.optional(),
     credentials: credentialsBag.optional(),
     metricsAutoRefresh: z.boolean().optional(),
+    linkedinInsightsEnabled: z.boolean().optional(),
   })
   .refine(
     (o) =>
-      o.name !== undefined || o.credentials !== undefined || o.metricsAutoRefresh !== undefined,
+      o.name !== undefined ||
+      o.credentials !== undefined ||
+      o.metricsAutoRefresh !== undefined ||
+      o.linkedinInsightsEnabled !== undefined,
     {
       message: "provide a channel setting",
     },

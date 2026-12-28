@@ -31,6 +31,11 @@ const mediaRowSchema = z.object({
     .positive()
     .max(20 * 1024 * 1024),
 });
+const linkedinDocumentSchema = z.object({
+  deliveryItemId: z.uuid(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  pdf: z.instanceof(Buffer).refine((value) => value.length > 0 && value.length <= 25_000_000),
+});
 const CHUNK_BYTES = 1024 * 1024;
 
 async function entry(archive: Pack, name: string, content: Buffer): Promise<void> {
@@ -148,6 +153,25 @@ export class WorkspaceExportService implements OnModuleInit, OnModuleDestroy {
           );
           counts[policy.key] = await records(archive, `data/${policy.key}`, snapshot.rows(policy));
         }
+        let linkedinDocumentCount = 0;
+        for await (const raw of snapshot.linkedinDocuments()) {
+          snapshot.signal.throwIfAborted();
+          const document = linkedinDocumentSchema.safeParse(raw);
+          if (!document.success) throw new Error("Invalid retained LinkedIn document.");
+          const { deliveryItemId, sha256, pdf } = document.data;
+          if (createHash("sha256").update(pdf).digest("hex") !== sha256)
+            throw new Error("Retained LinkedIn document checksum mismatch.");
+          const filename = `linkedin-documents/${deliveryItemId}.pdf`;
+          await entry(archive, filename, pdf);
+          await entry(
+            archive,
+            `linkedin-document-checksums/${deliveryItemId}.json`,
+            Buffer.from(JSON.stringify({ path: filename, byteSize: pdf.length, sha256 })),
+          );
+          linkedinDocumentCount++;
+        }
+        if (linkedinDocumentCount !== counts.linkedinDocumentDeliveries)
+          throw new Error("Incomplete LinkedIn document export.");
         const media = WORKSPACE_EXPORT_TABLES.find((policy) => policy.key === "mediaAssets");
         if (!media) throw new Error("Workspace export media policy is missing.");
         for await (const raw of snapshot.rows(media)) {
@@ -205,6 +229,7 @@ export class WorkspaceExportService implements OnModuleInit, OnModuleDestroy {
               excludedFields,
               memberCount,
               mediaCount,
+              linkedinDocumentCount,
               note: "User data export, not an installation backup. Reconnect providers and regenerate derived indexes separately.",
             }),
           ),

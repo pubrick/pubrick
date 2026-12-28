@@ -1,11 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import {
-  collectInstagramInsights,
+  collectPublicationInsights,
   instagramGrantSql,
   instagramReceiptSql,
+  linkedinGrantSql,
+  linkedinReceiptSql,
   schema,
 } from "@pubrick/db";
-import { readInstagramMediaInsights, readVkPostMetrics } from "@pubrick/integrations";
+import {
+  readInstagramMediaInsights,
+  readLinkedinPageStatistics,
+  readVkPostMetrics,
+} from "@pubrick/integrations";
 import {
   type AnalyticsDto,
   type BrandFormatSpendDto,
@@ -24,7 +30,7 @@ import { AiCredentialsRepository } from "../ai-credentials/ai-credentials.reposi
 import { conflict, notFound } from "../api-error";
 import { ChannelsRepository } from "../channels/channels.repository";
 import { db } from "../db";
-import { env, metaApplications } from "../env";
+import { env, linkedinApplication, metaApplications } from "../env";
 import { requestManualPaidReplyAnalysis } from "../paid-replies/manual-analysis";
 import { QueueService } from "../queue/queue.service";
 
@@ -37,6 +43,7 @@ function metricState(
   row: {
     status: "refreshing" | "available" | "unavailable" | "error";
     checkedAt: Date;
+    impressions?: number | null;
     views: number | null;
     likes: number | null;
     comments: number | null;
@@ -47,6 +54,7 @@ function metricState(
     status: row?.status ?? "not_collected",
     stale: row !== null && Date.now() - row.checkedAt.getTime() > STALE_AFTER_MS,
     checkedAt: row?.checkedAt.toISOString() ?? null,
+    ...(row?.impressions != null && row.status === "available" && { impressions: row.impressions }),
     views: row?.status === "available" ? row.views : null,
     likes: row?.status === "available" ? row.likes : null,
     comments: row?.status === "available" ? row.comments : null,
@@ -982,6 +990,7 @@ export class AnalyticsRepository {
       .select({
         id: schema.publications.id,
         externalId: schema.publications.externalId,
+        eligibleLinkedin: sql<boolean>`(${linkedinGrantSql(Boolean(linkedinApplication))} and ${linkedinReceiptSql()})`,
         eligibleInstagram: sql<boolean>`(${instagramGrantSql(metaApplications.instagram_native?.clientId)} and ${instagramReceiptSql()} is not null)`,
         contentItemId: schema.contentItems.id,
         title: schema.contentItems.title,
@@ -992,6 +1001,7 @@ export class AnalyticsRepository {
         metrics: {
           status: schema.publicationMetrics.status,
           checkedAt: schema.publicationMetrics.checkedAt,
+          impressions: schema.publicationMetrics.impressions,
           views: schema.publicationMetrics.views,
           likes: schema.publicationMetrics.likes,
           comments: schema.publicationMetrics.comments,
@@ -1049,15 +1059,13 @@ export class AnalyticsRepository {
       publishedAt: row.publishedAt.toISOString(),
       metrics: metricState(row.metrics),
       canRefresh:
-        (row.platform === "vk" || row.eligibleInstagram) &&
+        (row.platform === "vk" || row.eligibleInstagram || row.eligibleLinkedin) &&
         row.externalId !== null &&
         (row.metrics === null || Date.now() - row.metrics.checkedAt.getTime() >= 15 * 60 * 1000),
     }));
     const measured = posts.filter((post) => post.metrics.status === "available");
-    const sum = (key: "views" | "likes" | "comments" | "shares") => {
-      const known = measured
-        .map((post) => post.metrics[key])
-        .filter((v): v is number => v !== null);
+    const sum = (key: "impressions" | "views" | "likes" | "comments" | "shares") => {
+      const known = measured.map((post) => post.metrics[key]).filter((v): v is number => v != null);
       return known.length ? known.reduce((a, b) => a + b, 0) : null;
     };
     return {
@@ -1066,6 +1074,9 @@ export class AnalyticsRepository {
       measuredCount: measured.length,
       hasMore: rows.length > MAX_POSTS,
       totals: {
+        ...(measured.some((post) => post.metrics.impressions != null) && {
+          impressions: sum("impressions"),
+        }),
         views: sum("views"),
         likes: sum("likes"),
         comments: sum("comments"),
@@ -1124,9 +1135,9 @@ export class AnalyticsRepository {
       .limit(1);
     const row = rows[0];
     if (!row) throw notFound("publication_not_found", "Publication not found");
-    if (row.platform === "instagram_native" && row.channelId) {
+    if ((row.platform === "instagram_native" || row.platform === "linkedin") && row.channelId) {
       const channelId = row.channelId;
-      const result = await collectInstagramInsights(
+      const result = await collectPublicationInsights(
         db,
         {
           orgId,
@@ -1134,22 +1145,25 @@ export class AnalyticsRepository {
           publicationId,
           channelId,
           automatic: false,
-          applicationId: metaApplications.instagram_native?.clientId,
+          platform: row.platform,
+          applicationId:
+            row.platform === "linkedin"
+              ? linkedinApplication?.clientId
+              : metaApplications.instagram_native?.clientId,
         },
-        async ({ target, mediaId }) =>
-          readInstagramMediaInsights(
-            await this.channels.getDecryptedCredentials(orgId, channelId),
-            target,
-            mediaId,
-          ),
+        async ({ target, mediaId }) => {
+          const credentials = await this.channels.getDecryptedCredentials(orgId, channelId);
+          return row.platform === "linkedin"
+            ? readLinkedinPageStatistics(credentials, target, mediaId, {
+                linkedin: linkedinApplication,
+              })
+            : readInstagramMediaInsights(credentials, target, mediaId);
+        },
       );
       if (result === "cooldown")
         throw conflict("metrics_refresh_cooldown", "This post was checked recently");
       if (result === "unavailable")
-        throw conflict(
-          "metrics_unavailable",
-          "Instagram Insights are unavailable for this publication",
-        );
+        throw conflict("metrics_unavailable", "Insights are unavailable for this publication");
       return metricState(result);
     }
     if (row.platform !== "vk" || !row.channelId || !row.externalId) {

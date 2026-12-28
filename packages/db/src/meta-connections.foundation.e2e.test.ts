@@ -159,7 +159,7 @@ describe.skipIf(!baseUrl)(
         // every prior column, not a hand-picked subset of preserved credentials.
         (
           await pool.query(
-            "SELECT to_jsonb(c)-'connection_application_id' AS row FROM channels c WHERE org_id=$1 ORDER BY id",
+            "SELECT to_jsonb(c) - 'connection_application_id' - 'linkedin_insights_enabled' AS row FROM channels c WHERE org_id=$1 ORDER BY id",
             [oldOrgId],
           )
         ).rows,

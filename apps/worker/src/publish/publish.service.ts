@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Injectable, Logger, Optional } from "@nestjs/common";
@@ -133,8 +134,8 @@ export const PUBLISH_STOP_TIMEOUT_MS =
     // Mastodon: instance configuration, then create status.
     MASTODON_REQUEST_TIMEOUT_MS * 2,
     WORDPRESS_REQUEST_TIMEOUT_MS * 2,
-    // LinkedIn: token, member, optional Page authorization and name, then Posts create.
-    LINKEDIN_REQUEST_TIMEOUT_MS * 5,
+    // LinkedIn PDF: two Page checks, initialize, upload, four polls, backoff and create.
+    LINKEDIN_REQUEST_TIMEOUT_MS * 15 + 7_000,
     // Facebook Page: two token inspectors, identity, up to three accounts reads, create.
     META_REQUEST_TIMEOUT_MS * FACEBOOK_PAGE_MAX_REQUESTS,
     // Staged Meta: readiness, two publishing-access reads, then the final request.
@@ -576,6 +577,29 @@ export class PublishService {
             "credentials_invalid",
           );
       }
+      const document = adaptation.linkedinDelivery;
+      if (
+        document &&
+        (adaptation.platform !== "linkedin" ||
+          document.adaptationId !== job.adaptationId ||
+          document.orgId !== job.orgId ||
+          document.brandId !== adaptation.itemBrandId ||
+          document.brandId !== adaptation.channelBrandId ||
+          document.pageUrn !== adaptation.connectionTarget ||
+          !document.pageUrn.startsWith("urn:li:organization:") ||
+          document.caption !== text ||
+          document.title !== adaptation.itemTitle ||
+          adaptation.coverMediaId ||
+          adaptation.videoMediaId ||
+          adaptation.hasInlineImages ||
+          !Buffer.isBuffer(document.pdf) ||
+          createHash("sha256").update(document.pdf).digest("hex") !== document.sha256)
+      ) {
+        throw new ClassifiedPermanentError(
+          "The reviewed LinkedIn document or its destination changed. Prepare a new version.",
+          "rejected_before_send",
+        );
+      }
       const baseUrl =
         adaptation.platform === "vk"
           ? env.VK_API_BASE_URL
@@ -687,6 +711,9 @@ export class PublishService {
           ...(adaptation.platform === "linkedin"
             ? {
                 linkedin: linkedinApplication,
+                ...(document
+                  ? { linkedinDocument: { title: document.title, bytes: document.pdf } }
+                  : {}),
                 beforeLinkedInCreate: async () => {
                   if (
                     managedGeneration === undefined ||

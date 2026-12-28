@@ -1,0 +1,11 @@
+ALTER TABLE "channels" DROP CONSTRAINT "channels_metrics_auto_refresh_platform_check";--> statement-breakpoint
+ALTER TABLE "publication_metrics" DROP CONSTRAINT "publication_metrics_counts_check";--> statement-breakpoint
+DROP INDEX "client_review_links_one_live_per_item_idx";--> statement-breakpoint
+ALTER TABLE "client_review_links" ADD COLUMN "linkedin_document" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "channels" ADD COLUMN "linkedin_insights_enabled" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "publication_metrics" ADD COLUMN "impressions" integer;--> statement-breakpoint
+CREATE UNIQUE INDEX "client_review_links_one_live_per_item_idx" ON "client_review_links" USING btree ("org_id","content_item_id","linkedin_document") WHERE "client_review_links"."revoked_at" IS NULL;--> statement-breakpoint
+ALTER TABLE "client_review_links" ADD CONSTRAINT "client_review_links_linkedin_check" CHECK (not "client_review_links"."linkedin_document" or ("client_review_links"."series_hash" is not null and "client_review_links"."story_review" is null));--> statement-breakpoint
+ALTER TABLE "channels" ADD CONSTRAINT "channels_linkedin_insights_check" CHECK (not "channels"."linkedin_insights_enabled" or ("channels"."platform" = 'linkedin' and "channels"."connection_target" is not null and "channels"."connection_target" like 'urn:li:organization:%'));--> statement-breakpoint
+ALTER TABLE "channels" ADD CONSTRAINT "channels_metrics_auto_refresh_platform_check" CHECK (not "channels"."metrics_auto_refresh" or "channels"."platform" in ('vk', 'instagram_native') or "channels"."linkedin_insights_enabled");--> statement-breakpoint
+ALTER TABLE "publication_metrics" ADD CONSTRAINT "publication_metrics_counts_check" CHECK (("publication_metrics"."impressions" is null or "publication_metrics"."impressions" >= 0) and ("publication_metrics"."views" is null or "publication_metrics"."views" >= 0) and ("publication_metrics"."likes" is null or "publication_metrics"."likes" >= 0) and ("publication_metrics"."comments" is null or "publication_metrics"."comments" >= 0) and ("publication_metrics"."shares" is null or "publication_metrics"."shares" >= 0));

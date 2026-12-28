@@ -1000,7 +1000,7 @@ describe("PublishService.handle", () => {
       WORDPRESS_REQUEST_TIMEOUT_MS * 2 + PUBLISH_RECORD_BUDGET_MS,
     );
     expect(PUBLISH_STOP_TIMEOUT_MS).toBeGreaterThan(
-      LINKEDIN_REQUEST_TIMEOUT_MS * 5 + PUBLISH_RECORD_BUDGET_MS,
+      LINKEDIN_REQUEST_TIMEOUT_MS * 15 + 7_000 + PUBLISH_RECORD_BUDGET_MS,
     );
     expect(PUBLISH_STOP_TIMEOUT_MS).toBeGreaterThan(
       META_REQUEST_TIMEOUT_MS * FACEBOOK_PAGE_MAX_REQUESTS + PUBLISH_RECORD_BUDGET_MS,
@@ -1008,6 +1008,9 @@ describe("PublishService.handle", () => {
     expect(PUBLISH_STOP_TIMEOUT_MS).toBeGreaterThan(
       META_REQUEST_TIMEOUT_MS * 4 + PUBLISH_RECORD_BUDGET_MS,
     );
+    // Bound the drain window below Compose's grace period and job expiry.
+    expect(PUBLISH_STOP_TIMEOUT_MS).toBeLessThan(540_000);
+    expect(PUBLISH_STOP_TIMEOUT_MS).toBeLessThan(PUBLISH_QUEUE_OPTIONS.expireInSeconds * 1000);
     expect(META_PUBLICATION_QUEUE_OPTIONS.expireInSeconds * 1000).toBeGreaterThan(
       META_PUBLICATION_LEASE_MS + META_REQUEST_TIMEOUT_MS + PUBLISH_RECORD_BUDGET_MS + 10_000,
     );

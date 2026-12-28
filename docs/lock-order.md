@@ -12,9 +12,13 @@ them in that order. A transaction that needs only some of them skips the rest;
 it never goes backwards.
 
 Instagram projects and LinkedIn documents serialize edits and approval on the
-content row, after organization and brand key-share locks. The LinkedIn document
-reads the Page identity without locking channels. It stores a public name and
-URN for manual handoff and never enqueues publication. Image references take
+content row, after organization and brand key-share locks. Saving the document reads
+Page identity without locking channels. Enqueue renders before admission,
+then takes quota admission, organization and brand key-share locks, a shared
+channel lock and the source content lock in that order.
+Both review creation and enqueue lock the source before its review links.
+A unique source revision identifies the derived delivery. The transaction
+stores the PDF, approves the derived item and enqueues it together. Image references take
 key-share locks in media ID order. A deferred media foreign key permits parent
 cascades while protecting images still used by a saved document.
 

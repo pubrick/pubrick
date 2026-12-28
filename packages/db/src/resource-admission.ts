@@ -6,6 +6,7 @@ import type { createDb } from "./client.js";
 import { MediaStorageUsageError, readTenantMediaStorageUsage } from "./media-storage-usage.js";
 import { organization } from "./schema/auth.js";
 import { brands, channels } from "./schema/content.js";
+import { linkedinDocumentDeliveries } from "./schema/linkedin-documents.js";
 import { mediaAssets } from "./schema/media.js";
 
 type Database = ReturnType<typeof createDb>["db"];
@@ -79,7 +80,9 @@ async function resourceUsage(
     case "mediaBytes": {
       // Every asset: uploads, generated illustrations, covers and crops; no brand/kind filter.
       const [row] = await tx
-        .select({ occupied: sql<string>`coalesce(sum(${mediaAssets.byteSize}),0)::text` })
+        .select({
+          occupied: sql<string>`(coalesce(sum(${mediaAssets.byteSize}),0) + (select coalesce(sum(octet_length(${linkedinDocumentDeliveries.pdf})),0) from ${linkedinDocumentDeliveries} where ${linkedinDocumentDeliveries.orgId}=${orgId}))::text`,
+        })
         .from(mediaAssets)
         .where(eq(mediaAssets.orgId, orgId));
       return exactUsage(row?.occupied, resource);

@@ -378,7 +378,11 @@ account before trying again. See Bluesky's
 Native LinkedIn uses a server-configured confidential application and an OAuth
 connection owned by an organization manager. See [LinkedIn setup and token
 lifecycle](linkedin.md) for required products, the fixed HTTPS callback,
-expiration, reconnection and safe delivery recovery. Native publishing supports public text.
+expiration, reconnection and safe delivery recovery. Profiles support public text.
+Pages also support PDF documents and opt-in [analytics](publication-results.md#linkedin-page-analytics).
+Upgrade API and worker together before enabling PDF delivery. A previous worker
+cannot attach the stored document. Keep the 540-second Compose worker shutdown
+grace period when deploying with another process manager.
 [PDF carousel export](linkedin.md#prepare-a-pdf-carousel) also works without OAuth.
 
 ## Connect a Mastodon account

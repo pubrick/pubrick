@@ -1959,7 +1959,9 @@
     "meta_preparation_changed": "Esta preparación o envío cambió. Recarga y revisa el registro de envío del canal de esta publicación antes de actuar.",
     "meta_preparation_authority_changed": "Cambió tu sesión o acceso editorial. Inicia sesión y recarga antes de actuar.",
     "meta_preparation_not_found": "Esta preparación ya no está disponible en esta publicación. Recarga los registros actuales.",
-    "instagram_review_in_editor": "Revisa estos archivos de Instagram en el editor de contenido."
+    "instagram_review_in_editor": "Revisa estos archivos de Instagram en el editor de contenido.",
+    "linkedin_document_render_failed": "No se pudo crear el PDF. Comprueba el texto y las imágenes e inténtalo de nuevo.",
+    "linkedin_delivery_locked": "Esta versión está bloqueada. Para hacer cambios, edita el PDF de LinkedIn en la publicación de origen y aprueba una versión nueva."
   },
   "CalendarMemorable": {
     "title": "Fechas señaladas",
@@ -2432,7 +2434,7 @@
   },
   "LinkedInDocument": {
     "title": "Carrusel PDF para LinkedIn",
-    "hint": "Adapta el carrusel guardado de Instagram o usa el texto de la publicación. Revisa el PDF por separado y súbelo a LinkedIn manualmente.",
+    "hint": "Elige una página de empresa para publicar directamente o descarga el PDF para subirlo manualmente. La versión de Instagram se mantiene aparte.",
     "open": "Editar PDF de LinkedIn",
     "source": "Se copiaron las diapositivas y el texto guardados de Instagram. Los cambios solo afectan a LinkedIn.",
     "documentTitle": "Título del documento",
@@ -2447,12 +2449,20 @@
     "download": "Descargar PDF",
     "approved": "PDF aprobado",
     "pending": "Guardado · Pendiente de aprobación editorial",
-    "handoff": "En LinkedIn, publica como {page}. Adjunta el PDF como documento, añade el título y pega el texto. Pubrick no publicará este archivo.",
+    "handoff": "Para publicar manualmente como {page}, adjunta el PDF y pega el texto.",
     "manualTarget": "la cuenta que elijas",
     "copy": "Copiar texto",
     "copied": "Texto copiado",
     "copyFailed": "Selecciona y copia el texto de arriba.",
-    "failed": "No se pudo preparar el PDF. Revisa las diapositivas e inténtalo de nuevo."
+    "failed": "No se pudo preparar el PDF. Revisa las diapositivas e inténtalo de nuevo.",
+    "publish": "Publicar en LinkedIn",
+    "confirm": "Publicar ahora",
+    "cancel": "Cancelar",
+    "publicPost": "Pubrick pondrá en cola esta publicación pública de {page} (ID {id}).",
+    "track": "Ver estado de publicación",
+    "openSource": "Abrir publicación de origen",
+    "needsCaption": "Añade el texto y guarda una nueva versión para publicar directamente.",
+    "pages": "páginas"
   },
   "InstagramCarousel": {
     "photoFailed": "No se pudo cargar la foto de la diapositiva {position}. Elige otra foto o inténtalo de nuevo.",
@@ -2606,6 +2616,7 @@
     "refreshFailed": "Las imágenes se guardaron, pero no se pudo actualizar el artículo. Recarga la publicación antes de publicarla."
   },
   "Analytics": {
+    "impressions": "Impresiones",
     "overviewTitle": "Resumen de actividad",
     "overviewIntro": "Registros observados en el período elegido; actividad, no alcance.",
     "overviewError": "No se pudo cargar el resumen de actividad.",
@@ -3472,6 +3483,12 @@
     "filterUnassigned": "Sin asignar"
   },
   "LinkedIn": {
+    "enableInsights": "Activar estadísticas de la página",
+    "disableInsights": "Desactivar estadísticas de la página",
+    "insightsHelp": "Pubrick usará el permiso actual de LinkedIn para consultar las estadísticas orgánicas. Se requiere acceso de administrador de la página. Al desactivarlo también se detienen las consultas automáticas.",
+    "autoMetricsEnable": "Activar consultas diarias",
+    "autoMetricsDisable": "Desactivar consultas diarias",
+    "autoMetricsHint": "Consulta las publicaciones de los últimos 90 días. Tras una consulta correcta se actualizan una vez al día.",
     "connect": "Conectar",
     "reconnect": "Reconectar",
     "disconnect": "Desconectar",
@@ -3507,6 +3524,14 @@
     "pageCapability": "Página de empresa · ID {id}"
   },
   "Results": {
+    "linkedin": {
+      "scope": "Las impresiones de LinkedIn cuentan cada aparición de una publicación de la página, incluidas las repeticiones. Se miden por separado de las vistas y no indican aperturas del PDF. Solo se incluye actividad orgánica.",
+      "available": "Consulta las estadísticas de cada publicación de la página más abajo.",
+      "reconnect": "Gestionar estadísticas de la página en Canales",
+      "manager": "Pide al propietario o a un administrador que active las estadísticas de la página de LinkedIn.",
+      "unavailable": "Se necesita una publicación confirmada de la página de los últimos 12 meses.",
+      "access": "Se requiere acceso a las estadísticas de la página de LinkedIn"
+    },
     "instagram": {
       "title": "Instagram por formato",
       "formats": {
@@ -3792,7 +3817,7 @@
     "closed": "Revisión cerrada",
     "storyCaption": "Texto de Stories",
     "manualCaption": "Texto para publicación manual",
-    "title": "Semana de Instagram",
+    "title": "Semana de revisión",
     "loading": "Cargando…",
     "stale": "Esperando actualización",
     "pending": "Pendiente de revisión",
@@ -3818,10 +3843,25 @@
     "reserved": "Reservado",
     "manual": "Publicación manual",
     "feed": "Publicación del feed",
-    "hint": "Selecciona hasta 10 borradores de Instagram de una marca en la cola. El calendario muestra las publicaciones cargadas. Reservar un día no programa el envío.",
-    "shareHint": "El cliente verá todas las versiones guardadas para cada canal. Guarda el enlace para volver a la semana.",
-    "limit": "Selecciona hasta 10 borradores de Instagram de una sola marca.",
+    "hint": "Selecciona publicaciones de Instagram en la cola o los PDF guardados para LinkedIn abajo. El calendario muestra los elementos cargados. Elegir un día no programa la publicación.",
+    "shareHint": "Para cada publicación se muestran todas las versiones guardadas por canal. Para los PDF de LinkedIn solo se muestran el documento y el texto adjunto. Cada elemento se revisa por separado.",
+    "limit": "Selecciona hasta 10 publicaciones o PDF de una misma marca.",
     "schedule": "Programada · {time}",
-    "expired": "Revoca el enlace semanal caducado antes de solicitar otra revisión."
+    "expired": "Revoca el enlace semanal caducado antes de solicitar otra revisión.",
+    "pdf": "PDF de LinkedIn",
+    "clearPdf": "Borrar selección de PDF",
+    "noPage": "Sin página seleccionada",
+    "revision": "Versión {number}",
+    "pdfApproval": "Aprobación del PDF de LinkedIn",
+    "pdfGate": "Hace falta la aprobación del cliente para descargar o publicar este PDF.",
+    "pdfManagerHint": "La decisión solo se aplica al PDF guardado, su texto y la página de LinkedIn. No publica el documento ni aprueba la publicación de origen.",
+    "pdfApproved": "El cliente aprobó esta versión del PDF",
+    "pdfStale": "El PDF o la página de LinkedIn han cambiado. Revisa ambos antes de volver a compartirlos.",
+    "pdfCreate": "Crear enlace de revisión del PDF",
+    "selectPage": "Selecciona el número de página para incluirlo en tu comentario.",
+    "page": "Página {number}",
+    "pageFailed": "No se pudo cargar esta página. Actualiza la vista previa antes de aprobar.",
+    "pdfDecision": "Revisa el texto y todas las páginas. Tu decisión solo se aplica a este PDF de LinkedIn. Añade un comentario para solicitar cambios.",
+    "approvePdf": "Aprobar PDF"
   }
 }

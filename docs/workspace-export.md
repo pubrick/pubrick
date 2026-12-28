@@ -11,6 +11,8 @@ The `.tar.gz` archive contains:
 - Explicitly allowlisted tenant records, including content, revisions, brands,
   channels, knowledge documents, monitoring sources and user settings.
 - Original retained image/video files, with individual SHA-256 checksums.
+- Queued LinkedIn PDFs in `linkedin-documents/<deliveryItemId>.pdf` and
+  SHA-256 checksums in `linkedin-document-checksums/<deliveryItemId>.json`.
 - A manifest recording the snapshot time, record counts, excluded fields and
   deliberately omitted operational tables.
 

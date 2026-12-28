@@ -3,6 +3,7 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { schema } from "@pubrick/db";
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -74,6 +75,122 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     if (!asset) throw new Error("Missing fixture asset");
     return asset.id;
   }
+  it("queues one immutable PDF for an approved Page version without re-sending Instagram", async () => {
+    const { client, orgId, brandId, itemId } = await studio();
+    const path = `/api/content/${itemId}/linkedin-document`;
+    const pageUrn = "urn:li:organization:4321";
+    const pageId = randomUUID();
+    const page = {
+      orgId,
+      brandId,
+      platform: "linkedin" as const,
+      name: "Studio",
+      connectionTarget: pageUrn,
+      connectionAccount: "Studio",
+      connectionExpiresAt: new Date(Date.now() + 3600000),
+      credentialsEncrypted: "fixture",
+      healthOk: true,
+      healthCheckedAt: new Date(),
+    };
+    const other = await studio();
+    const otherPageId = randomUUID();
+    await db.insert(schema.channels).values([
+      { ...page, id: pageId },
+      { ...page, id: otherPageId, orgId: other.orgId, brandId: other.brandId },
+    ]);
+    const version = {
+      documentTitle: "A collection",
+      pageUrn,
+      slides: slides(),
+      caption: "Craft",
+      expectedRevision: 0,
+    };
+    await client.put(path).send(version).expect(200);
+    await db
+      .update(schema.contentItems)
+      .set({ status: "approved" })
+      .where(eq(schema.contentItems.id, itemId));
+    const action = (name: string, revision = 1) =>
+      client.post(`${path}/${name}`).send({ expectedRevision: revision });
+    await action("publish").expect(409);
+    await action("review").expect(200);
+    await action("publish", 2).expect(409);
+    const link = `/api/content/${itemId}/client-review-week`;
+    const requestReview = () =>
+      client.post(link).send({
+        items: [{ itemId, day: "2027-01-08", linkedinDocument: true, linkedinRevision: 1 }],
+      });
+    await requestReview().expect(201);
+    for (const actionName of ["pdf", "publish"]) {
+      expect((await action(actionName).expect(409)).body.code).toBe("client_review_required");
+    }
+    await client.delete(`${link}?linkedinDocument=true`).expect(204);
+    const preview = await action("pdf")
+      .expect(200)
+      .expect("Content-Type", /application\/pdf/);
+    const jobs = await Promise.all([action("publish"), action("publish")]);
+    expect(jobs.map((x) => x.status)).toEqual([200, 200]);
+    const delivery = jobs[0]?.body.deliveryItemId;
+    expect(delivery).toBeTruthy();
+    expect(delivery).not.toBe(itemId);
+    expect(jobs[1]?.body.deliveryItemId).toBe(delivery);
+    expect((await requestReview().expect(409)).body.code).toBe("linkedin_delivery_locked");
+    const rows = await db
+      .select({
+        id: schema.linkedinDocumentDeliveries.deliveryItemId,
+        bytes: schema.linkedinDocumentDeliveries.pdf,
+        revision: schema.linkedinDocumentDeliveries.revision,
+      })
+      .from(schema.linkedinDocumentDeliveries)
+      .where(eq(schema.linkedinDocumentDeliveries.orgId, orgId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(delivery);
+    expect(rows[0]?.bytes.slice(0, 5).toString()).toBe("%PDF-");
+    expect(rows[0]?.bytes.equals(preview.body)).toBe(true);
+    expect((await client.get(path).expect(200)).body.deliveryItemId).toBe(delivery);
+    const delivered = (await client.get(`/api/content/${delivery}`).expect(200)).body;
+    expect(delivered).toMatchObject({
+      status: "approved",
+      body: "Craft",
+      adaptations: [{ status: "queued" }],
+      linkedinDelivery: { sourceItemId: itemId, revision: 1 },
+    });
+    expect(delivered.adaptations).toHaveLength(1);
+    expect((await client.get(`/api/content/${itemId}`)).body.status).toBe("approved");
+    await client
+      .put(path)
+      .send({ ...version, caption: "Changed", expectedRevision: 1 })
+      .expect(200);
+    expect((await client.get(path)).body.deliveryItemId).toBeFalsy();
+    await action("publish", 2).expect(409);
+    await db
+      .update(schema.contentItems)
+      .set({ status: "failed" })
+      .where(eq(schema.contentItems.id, delivery));
+    const edit = await client
+      .patch(`/api/content/${delivery}`)
+      .send({ body: "Replace after failure" })
+      .expect(409);
+    expect(edit.body.code).toBe("linkedin_delivery_locked");
+    // Deleting a Page cascades its adaptations but preserves the immutable receipt.
+    const removed = await db
+      .delete(schema.channels)
+      .where(eq(schema.channels.id, pageId))
+      .returning({ id: schema.channels.id });
+    expect(removed).toEqual([{ id: pageId }]);
+    expect(
+      await db
+        .select({ id: schema.channels.id })
+        .from(schema.channels)
+        .where(eq(schema.channels.id, otherPageId)),
+    ).toEqual([{ id: otherPageId }]);
+    const receipt = await client
+      .get(`/api/content/${delivery}/linkedin-document/receipt`)
+      .expect(200);
+    expect(receipt.body.equals(preview.body)).toBe(true);
+    await client.get(`${path}/receipt`).expect(404);
+    await action("publish").expect(409);
+  });
   it("reviews a separate PDF revision, checks the company and leaves Instagram approved", async () => {
     const { client, uri, orgId, brandId, itemId, userId } = await studio();
     const pdf = `/api/content/${itemId}/linkedin-document`;
@@ -131,7 +248,12 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
       .values({ ...page, orgId: foreign.orgId, brandId: foreign.brandId });
     await client.put(pdf).send(copy).expect(404);
     await db.insert(schema.channels).values(page);
-    const image = await photo(orgId, brandId);
+    const jpg = await sharp({ create: { width: 64, height: 64, channels: 3, background: "blue" } })
+      .jpeg()
+      .toBuffer();
+    const image = (
+      await client.post(`/api/media?brandId=${brandId}`).attach("file", jpg, "bowl.jpg").expect(201)
+    ).body.id;
     const edited = { ...copy, slides: copy.slides.map((s) => ({ ...s, mediaId: image })) };
     const saved = await client.put(pdf).send(edited).expect(200);
     expect(saved.body).toMatchObject({ revision: 1, reviewed: false, pageUrn, pageName: "Studio" });

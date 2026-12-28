@@ -19,13 +19,18 @@ The initial slide suggestions use whole excerpts of the saved text. Long passage
 After saving the carousel, open **Edit LinkedIn PDF**. Call the document
 **How curators read a tea bowl** and replace the Instagram caption with
 “Three details for museum educators to explore with visitors.” Check that the
-photograph still opens the sequence. Save and approve the PDF, then download
-it. The three portrait pages should follow the order you saved. Reopen
+photograph still opens the sequence. Save the PDF and create a PDF review link. Open it
+in a separate guest session, check the caption and approve the pages. Back
+in the editor, choose **Refresh client response** and **Approve PDF**, then
+download the document. The three portrait pages should follow the order you saved. Reopen
 Instagram to check that the original caption is still there.
 
 ![The LinkedIn editor shows a tea bowl cover, three slide previews, an approved PDF and a separate LinkedIn caption](linkedin-document.png)
 
-See [LinkedIn publishing](../../linkedin.md) for company Page setup and manual upload.
+[See the guest review on a phone](linkedin-guest.png). The selected page number
+lets the client refer to a particular slide when requesting changes.
+
+See [LinkedIn publishing](../../linkedin.md) for company Page setup, direct publication and manual upload.
 
 ## Source and image rights
 

@@ -64,6 +64,7 @@ type Channel = {
   platform: string;
   name: string;
   metricsAutoRefresh?: boolean;
+  linkedinInsightsEnabled?: boolean;
   scheduledCount?: number;
   health?: { state: "ok" | "failed" | "unknown"; checkedAt: string | null };
   connectionTarget?: string | null;
@@ -664,13 +665,16 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
     }
   }
 
-  async function toggleMetrics(channel: Channel) {
+  async function toggleMetrics(
+    channel: Channel,
+    setting: "metricsAutoRefresh" | "linkedinInsightsEnabled" = "metricsAutoRefresh",
+  ) {
     setMetricsBusy(channel.id);
     setMetricsError((previous) => ({ ...previous, [channel.id]: "" }));
     try {
       const updated = await api<Channel>(`/api/channels/${channel.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ metricsAutoRefresh: !channel.metricsAutoRefresh }),
+        body: JSON.stringify({ [setting]: !channel[setting] }),
       });
       setChannels(
         (previous) => previous?.map((item) => (item.id === channel.id ? updated : item)) ?? null,
@@ -958,7 +962,12 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
               (c.metricsAutoRefresh ||
                 (c.connection?.state === "connected" &&
                   hasInstagramInsightsScope(c.connection.scopes)));
-            const metricsLabel = instagramMetrics ? tm : t;
+            const linkedinPage =
+              canManageAccess &&
+              c.platform === "linkedin" &&
+              c.connectionTarget?.startsWith("urn:li:organization:");
+            const linkedinMetrics = linkedinPage && c.linkedinInsightsEnabled;
+            const metricsLabel = instagramMetrics ? tm : linkedinMetrics ? tl : t;
             return (
               <ListRow
                 key={c.id}
@@ -1043,7 +1052,30 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                             onChanged={loadChannels}
                           />
                         )}
-                        {(c.platform === "vk" || instagramMetrics) && (
+                        {linkedinPage && (
+                          <div className="flex flex-col items-start gap-1">
+                            <Button
+                              className="min-h-11"
+                              variant="secondary"
+                              size="sm"
+                              disabled={
+                                metricsBusy === c.id ||
+                                (!linkedinMetrics && c.connection?.state !== "connected")
+                              }
+                              aria-describedby={`linkedin-metrics-${c.id}`}
+                              onClick={() => toggleMetrics(c, "linkedinInsightsEnabled")}
+                            >
+                              {linkedinMetrics ? tl("disableInsights") : tl("enableInsights")}
+                            </Button>
+                            <span
+                              className="max-w-sm text-xs text-fg-secondary"
+                              id={`linkedin-metrics-${c.id}`}
+                            >
+                              {tl("insightsHelp")}
+                            </span>
+                          </div>
+                        )}
+                        {(c.platform === "vk" || instagramMetrics || linkedinMetrics) && (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1056,7 +1088,13 @@ export default function BrandPage({ params }: { params: Promise<{ id: string }> 
                             }
                             title={metricsLabel("autoMetricsHint")}
                           >
-                            {c.metricsAutoRefresh ? t("autoMetricsOn") : t("autoMetricsOff")}
+                            {linkedinMetrics
+                              ? tl(
+                                  c.metricsAutoRefresh ? "autoMetricsDisable" : "autoMetricsEnable",
+                                )
+                              : c.metricsAutoRefresh
+                                ? t("autoMetricsOn")
+                                : t("autoMetricsOff")}
                           </Button>
                         )}
                         {!isManualPlatform(c.platform) && (

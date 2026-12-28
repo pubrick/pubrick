@@ -29,6 +29,7 @@ vi.mock("./batch-review", () => ({
     ) : null,
 }));
 const one = "00000000-0000-4000-8000-000000000001";
+const documentId = "00000000-0000-4000-8000-000000000003";
 const two = "00000000-0000-4000-8000-000000000002";
 function item(id: string, brandId = one) {
   return {
@@ -113,7 +114,7 @@ describe("loaded one-brand batch selection", () => {
   });
 });
 
-describe("Instagram week selection", () => {
+describe("Review week selection", () => {
   beforeEach(() => {
     signedInOrganization("Studio", "owner");
     mockApi.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -140,8 +141,10 @@ describe("Instagram week selection", () => {
         { ...item(two), title: "Clay", hasSavedStories: true, adaptations: [manual] },
         { ...item("Out", two), adaptations: [{ ...manual, channelId: "other" }] },
         {
-          ...item("Ready"),
+          ...item(documentId),
+          title: "Ready",
           status: "approved",
+          linkedinReviewDocument: { revision: 2, title: "PDF tour", pageName: "Workshop" },
           reviewDay: "2026-09-22",
           reviewStories: true,
           adaptations: [{ ...manual, status: "manual_ready", deliveryOutcome: "manual_ready" }],
@@ -162,6 +165,21 @@ describe("Instagram week selection", () => {
       nextCursor: null,
     });
   });
+  it("adds a saved PDF independently of a post already delivered via Instagram", async () => {
+    const user = userEvent.setup();
+    render(<ContentQueuePage />);
+    await user.click(await screen.findByRole("checkbox", { name: "Select Vase" }));
+    await user.click(screen.getByRole("button", { name: "Review week" }));
+    await user.click(screen.getByRole("checkbox", { name: /PDF tour/ }));
+    await user.click(screen.getByRole("button", { name: "Create week link" }));
+    const request = mockApi.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(request?.[1]?.body));
+    expect(clientReviewWeekCreateSchema.parse(body)).toEqual({ ...body, expiresInHours: 72 });
+    expect(body.items).toEqual([
+      { itemId: one, day: expect.any(String) },
+      { itemId: documentId, day: expect.any(String), linkedinDocument: true, linkedinRevision: 2 },
+    ]);
+  });
   it("reserves selected dates and optional saved Stories, without queueing manual posts for delivery", async () => {
     const user = userEvent.setup();
     render(<ContentQueuePage />);
@@ -169,14 +187,14 @@ describe("Instagram week selection", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select Clay" }));
     expect(screen.getByRole("checkbox", { name: "Select Out" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: en.BatchReview.review })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Instagram week" }));
+    await user.click(screen.getByRole("button", { name: "Review week" }));
     fireEvent.change(screen.getByLabelText("Week of"), { target: { value: "2026-09-23" } });
     expect(screen.getByText("Reserved")).toBeVisible();
     expect(screen.getByText("Manual handoff")).toBeVisible();
     expect(screen.getByText("Art · Stories")).toBeVisible();
     expect(
       screen
-        .getByRole("region", { name: "Instagram week" })
+        .getByRole("region", { name: "Review week" })
         .querySelector('time[datetime="2026-09-24T11:00:00Z"]'),
     ).toBeVisible();
     const day = screen.getByRole("combobox", { name: "Review day · Vase" });
@@ -207,7 +225,7 @@ describe("Instagram week selection", () => {
     render(<ContentQueuePage />);
     await user.click(await screen.findByRole("checkbox", { name: "Select Vase" }));
     expect(screen.queryByRole("checkbox", { name: "Select Clay" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Instagram week" }));
+    await user.click(screen.getByRole("button", { name: "Review week" }));
     expect(screen.queryByRole("button", { name: "Create week link" })).toBeNull();
   });
 });
