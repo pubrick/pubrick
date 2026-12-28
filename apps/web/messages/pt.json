@@ -1959,7 +1959,9 @@
     "meta_preparation_changed": "Esta preparação ou envio mudou. Recarregue e verifique o registro de envio do canal desta publicação antes de agir.",
     "meta_preparation_authority_changed": "Sua sessão ou acesso editorial mudou. Entre e recarregue antes de agir.",
     "meta_preparation_not_found": "Esta preparação não está mais disponível nesta publicação. Recarregue os registros atuais.",
-    "instagram_review_in_editor": "Revise os arquivos do Instagram no editor de conteúdo."
+    "instagram_review_in_editor": "Revise os arquivos do Instagram no editor de conteúdo.",
+    "linkedin_document_render_failed": "Não foi possível gerar o PDF. Confira o texto e as imagens e tente novamente.",
+    "linkedin_delivery_locked": "Esta versão está bloqueada. Para fazer alterações, edite o PDF do LinkedIn na publicação de origem e aprove uma nova versão."
   },
   "CalendarMemorable": {
     "title": "Datas comemorativas",
@@ -2432,7 +2434,7 @@
   },
   "LinkedInDocument": {
     "title": "Carrossel em PDF para o LinkedIn",
-    "hint": "Adapte o carrossel salvo do Instagram ou use o texto da publicação. Revise o PDF separadamente e envie o arquivo ao LinkedIn manualmente.",
+    "hint": "Escolha uma página de empresa para publicar diretamente ou baixe o PDF para envio manual. A versão do Instagram permanece separada.",
     "open": "Editar PDF do LinkedIn",
     "source": "Copiamos os slides e a legenda salvos do Instagram. As alterações aqui afetam apenas o LinkedIn.",
     "documentTitle": "Título do documento",
@@ -2447,12 +2449,20 @@
     "download": "Baixar PDF",
     "approved": "PDF aprovado",
     "pending": "Salvo · Aguardando aprovação editorial",
-    "handoff": "No LinkedIn, publique como {page}. Anexe o PDF como documento, adicione o título e cole o texto. O Pubrick não publicará este arquivo.",
+    "handoff": "Para publicar manualmente como {page}, anexe o PDF e cole o texto.",
     "manualTarget": "a conta que escolher",
     "copy": "Copiar texto",
     "copied": "Texto copiado",
     "copyFailed": "Selecione e copie o texto acima.",
-    "failed": "Não foi possível preparar o PDF. Confira os slides e tente novamente."
+    "failed": "Não foi possível preparar o PDF. Confira os slides e tente novamente.",
+    "publish": "Publicar no LinkedIn",
+    "confirm": "Publicar agora",
+    "cancel": "Cancelar",
+    "publicPost": "O Pubrick colocará esta publicação pública de {page} (ID {id}) na fila.",
+    "track": "Ver status da publicação",
+    "openSource": "Abrir publicação de origem",
+    "needsCaption": "Adicione o texto e salve uma nova versão para publicar diretamente.",
+    "pages": "páginas"
   },
   "InstagramCarousel": {
     "photoFailed": "Não foi possível carregar a foto do slide {position}. Escolha outra foto ou tente novamente.",
@@ -3843,7 +3853,8 @@
     "noPage": "Nenhuma página selecionada",
     "revision": "Versão {number}",
     "pdfApproval": "Aprovação do PDF do LinkedIn",
-    "pdfManagerHint": "A decisão vale apenas para o PDF salvo, a legenda e a página do LinkedIn. Ela não publica o documento nem aprova a publicação original.",
+    "pdfGate": "A aprovação do cliente é necessária para baixar ou publicar este PDF.",
+    "pdfManagerHint": "A decisão vale apenas para o PDF salvo, a legenda e a página do LinkedIn. Ela não publica o documento nem aprova a publicação de origem.",
     "pdfApproved": "O cliente aprovou esta versão do PDF",
     "pdfStale": "O PDF ou a página do LinkedIn mudou. Confira ambos antes de compartilhar novamente.",
     "pdfCreate": "Criar link de revisão do PDF",

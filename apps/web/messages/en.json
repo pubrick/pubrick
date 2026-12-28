@@ -1959,7 +1959,9 @@
     "meta_preparation_changed": "This preparation or delivery changed. Reload and inspect this post’s channel delivery record before taking action.",
     "meta_preparation_authority_changed": "Your session or editorial access changed. Sign in and reload before taking action.",
     "meta_preparation_not_found": "This preparation is no longer available in this post. Reload the current records.",
-    "instagram_review_in_editor": "Review these Instagram files in the content editor."
+    "instagram_review_in_editor": "Review these Instagram files in the content editor.",
+    "linkedin_document_render_failed": "Could not render the PDF. Check slide text and images, then try again.",
+    "linkedin_delivery_locked": "This delivery is locked. To make changes, edit the PDF on the source post and approve a new version."
   },
   "CalendarMemorable": {
     "title": "Memorable dates",
@@ -2432,7 +2434,7 @@
   },
   "LinkedInDocument": {
     "title": "LinkedIn PDF carousel",
-    "hint": "Adapt a saved Instagram carousel or start from the post. Review the PDF separately and upload it to LinkedIn yourself.",
+    "hint": "Choose a company Page to publish directly or download a PDF for manual posting. Your Instagram version stays separate.",
     "open": "Edit LinkedIn PDF",
     "source": "Copied your last saved Instagram slides and caption. These edits only affect LinkedIn.",
     "documentTitle": "Document title",
@@ -2447,12 +2449,20 @@
     "download": "Download PDF",
     "approved": "PDF approved",
     "pending": "Saved · Needs editor approval",
-    "handoff": "On LinkedIn, post as {page}. Attach the PDF as a document, add its title and paste the post text. Pubrick won’t publish this file.",
+    "handoff": "To post manually as {page}, attach the PDF and paste the post text.",
     "manualTarget": "your chosen account",
     "copy": "Copy post text",
     "copied": "Post text copied",
     "copyFailed": "Select and copy the post text above.",
-    "failed": "Could not prepare the PDF. Check the slides and try again."
+    "failed": "Could not prepare the PDF. Check the slides and try again.",
+    "publish": "Publish to LinkedIn",
+    "confirm": "Publish now",
+    "cancel": "Cancel",
+    "publicPost": "Pubrick will queue this public post for {page} (ID {id}).",
+    "track": "View delivery status",
+    "openSource": "Open source post",
+    "needsCaption": "Add post text and save a new version to publish directly.",
+    "pages": "pages"
   },
   "InstagramCarousel": {
     "photoFailed": "Could not load the photo on slide {position}. Try another photo or try again.",
@@ -3843,7 +3853,8 @@
     "noPage": "No Page selected",
     "revision": "Version {number}",
     "pdfApproval": "LinkedIn PDF approval",
-    "pdfManagerHint": "Guest approval applies only to this saved PDF, caption and Page. It never publishes the document or approves the original post.",
+    "pdfGate": "Guest approval is required to download or publish this PDF.",
+    "pdfManagerHint": "Guest approval applies only to this saved PDF, caption and Page. It never publishes the document or approves the source post.",
     "pdfApproved": "Client approved this PDF version",
     "pdfStale": "The PDF or LinkedIn Page changed. Check both before sharing again.",
     "pdfCreate": "Create PDF review link",

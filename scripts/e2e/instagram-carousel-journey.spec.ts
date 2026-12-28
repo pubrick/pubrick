@@ -97,6 +97,7 @@ test("a ceramics studio can edit, reopen and export an illustrated Instagram car
 
 test("a studio adapts an approved Instagram carousel into an independently approved LinkedIn PDF", async ({
   page,
+  browser,
 }) => {
   const { caption, body, expected, edit } = await saveCarousel(page, "pdf");
   const content = `/api/content/${new URL(page.url()).pathname.split("/").at(-1)}`;
@@ -142,6 +143,30 @@ test("a studio adapts an approved Instagram carousel into an independently appro
   };
   expect(await read("/linkedin-document")).toMatchObject({ ...variant, reviewed: false });
   await expect(button("Download PDF").and(page.locator(":enabled"))).toHaveCount(0);
+  await button("Create PDF review link").click();
+  const link = await page.getByTestId("client-review-link").innerText();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const guest = await context.newPage();
+    await guest.goto(link);
+    const target = guest
+      .getByRole("navigation", { name: /Review week/i })
+      .getByRole("button", { name: /LinkedIn PDF/ });
+    await target.click();
+    await expect(guest.getByText(linkedinText, { exact: true })).toBeVisible();
+    await guest.getByRole("button", { name: "Page 2", exact: true }).click();
+    const approve = guest.getByRole("button", { name: "Approve PDF", exact: true });
+    await expect(approve).toBeEnabled();
+    await approve.focus();
+    await guest.keyboard.press("Enter");
+    await expect(guest.getByText("Approval recorded", { exact: true })).toBeVisible();
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  } finally {
+    await context.close();
+  }
+  expect(await read("/linkedin-document")).toMatchObject({ reviewed: false });
   const review = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -149,6 +174,8 @@ test("a studio adapts an approved Instagram carousel into an independently appro
   );
   await button("Approve PDF").click();
   expect((await review).ok()).toBe(true);
+  await expect(button("Download PDF")).toBeDisabled();
+  await button("Refresh client response").click();
   await expect(button("Download PDF")).toBeEnabled();
   expect(await read("/linkedin-document")).toMatchObject({ ...variant, reviewed: true });
 
@@ -156,6 +183,7 @@ test("a studio adapts an approved Instagram carousel into an independently appro
   await button("Edit LinkedIn PDF").click();
   await expect(title).toHaveValue(documentTitle);
   await expect(post).toHaveValue(linkedinText);
+  await expect(page.getByText("Client approved this PDF version", { exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");
   await button("Download PDF").click();
   const download = await downloading;

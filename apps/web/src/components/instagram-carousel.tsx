@@ -7,13 +7,13 @@ import {
   INSTAGRAM_CAROUSEL_LIMITS as limits,
 } from "@pubrick/shared";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiError, api, errorMessage } from "@/lib/api";
+import { ApiError, api, apiBlob, errorMessage } from "@/lib/api";
 import {
   buildCarouselZip,
   CarouselTextOverflowError,
@@ -21,15 +21,22 @@ import {
 } from "@/lib/instagram-carousel-export";
 import { seedInstagramCarousel } from "@/lib/instagram-carousel-seed";
 import { connectedPages, type PageCandidate } from "@/lib/linkedin";
-import { buildLinkedinPdf } from "@/lib/linkedin-document-export";
 import { InstagramNativeHandoff, type NativeHandoffProps } from "./instagram-native-handoff";
 import {
   downloadStudioFile,
   StudioMediaPicker,
   useStudioNavigationGuard,
 } from "./instagram-studio-controls";
+import { LinkedInPublishing } from "./linkedin-document-publishing";
 
-type LinkedInOptions = { canApprove: boolean };
+type LinkedInOptions = {
+  canApprove: boolean;
+  review?: (
+    revision: number,
+    editsPending: boolean,
+    onBlocked: (blocked: boolean) => void,
+  ) => ReactNode;
+};
 type Props = NativeHandoffProps & {
   linkedin?: LinkedInOptions;
   contentId: string;
@@ -72,10 +79,12 @@ function CarouselCard(props: Props) {
 }
 
 function SlidePreview({
+  previewPath,
   slide,
   position,
   total,
 }: {
+  previewPath?: string;
   slide: InstagramCarouselSlide;
   position: number;
   total: number;
@@ -85,6 +94,7 @@ function SlidePreview({
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<{
     src: string;
+    previewPath?: string;
     slide: InstagramCarouselSlide;
     position: number;
     total: number;
@@ -97,10 +107,12 @@ function SlidePreview({
     setError(null);
     const timer = window.setTimeout(async () => {
       try {
-        const image = await renderCarouselSlide(slide, position, total);
+        const image = previewPath
+          ? await apiBlob(previewPath)
+          : await renderCarouselSlide(slide, position, total);
         if (!active) return;
         url = URL.createObjectURL(image);
-        setPreview({ src: url, slide, position, total });
+        setPreview({ previewPath, src: url, slide, position, total });
       } catch (cause) {
         if (active)
           setError(
@@ -119,9 +131,12 @@ function SlidePreview({
       window.clearTimeout(timer);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [slide, position, total, attempt, t, te]);
+  }, [previewPath, slide, position, total, attempt, t, te]);
   const ready =
-    preview?.slide === slide && preview.position === position && preview.total === total;
+    preview?.slide === slide &&
+    preview.previewPath === previewPath &&
+    preview.position === position &&
+    preview.total === total;
   return (
     <div className="mx-auto flex aspect-[4/5] w-full max-w-80 items-center justify-center overflow-hidden rounded-control border border-border bg-bg-sunken">
       {error ? (
@@ -164,6 +179,7 @@ function CarouselEditor({
   const [documentTitle, setDocumentTitle] = useState("");
   const [pages, setPages] = useState<ReturnType<typeof connectedPages>>([]);
   const [pageUrn, setPageUrn] = useState("");
+  const [reviewBlocked, setReviewBlocked] = useState(!!linkedin?.review);
   const [copied, setCopied] = useState(false);
   const [fromInstagram, setFromInstagram] = useState(false);
   type RecordData = CarouselRecord | LinkedinDocument;
@@ -345,6 +361,20 @@ function CarouselEditor({
     setBusy(review ? "review" : "export");
     setError(null);
     try {
+      if (document) {
+        if (review) {
+          await checkDocument("review", document.revision);
+          if (live.current) setSaved({ ...document, reviewed: true });
+        } else {
+          const file = await apiBlob(`${path}/pdf`, {
+            method: "POST",
+            body: JSON.stringify({ expectedRevision: document.revision }),
+          });
+          if (live.current)
+            downloadStudioFile(file, `linkedin-${contentId}-v${document.revision}.pdf`);
+        }
+        return;
+      }
       const images: Blob[] = [];
       for (const [i, slide] of draft.slides.entries()) {
         try {
@@ -367,15 +397,6 @@ function CarouselEditor({
           return;
         }
         if (!live.current) return;
-      }
-      if (document) {
-        const file = review ? null : await buildLinkedinPdf(images, document.documentTitle);
-        if (!live.current) return;
-        await checkDocument(review ? "review" : "export", document.revision);
-        if (!live.current) return;
-        if (file) downloadStudioFile(file, `linkedin-${contentId}-v${document.revision}.pdf`);
-        else setSaved({ ...document, reviewed: true });
-        return;
       }
       const zip = await buildCarouselZip(images, draft.caption);
       if (!live.current) return;
@@ -415,6 +436,7 @@ function CarouselEditor({
   const count = draft.slides.length;
   const incomplete = draft.slides.some((s) => !s.text.trim() && !s.mediaId);
   const locked = !!busy || loading;
+  const awaitingGuest = reviewBlocked && !document?.deliveryItemId;
   return (
     <div className="space-y-4">
       {linkedin && (
@@ -484,7 +506,16 @@ function CarouselEditor({
       </nav>
       <div className="grid gap-4 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
         <div className="space-y-2">
-          <SlidePreview slide={slide} position={selected + 1} total={count} />
+          <SlidePreview
+            previewPath={
+              document && !dirty
+                ? `${path}/preview/${document.revision}/${selected + 1}`
+                : undefined
+            }
+            slide={slide}
+            position={selected + 1}
+            total={count}
+          />
         </div>
         <div className="min-w-0 space-y-3">
           <h3 className="font-semibold">{t("slide", { position: selected + 1, total: count })}</h3>
@@ -585,7 +616,7 @@ function CarouselEditor({
           disabled={
             locked ||
             incomplete ||
-            (isPdf && (dirty || !document?.reviewed || conflict || missingPage))
+            (isPdf && (awaitingGuest || dirty || !document?.reviewed || conflict || missingPage))
           }
           onClick={() => void download()}
         >
@@ -607,12 +638,31 @@ function CarouselEditor({
               : t("saved")}
         </span>
       </div>
+      {document &&
+        !document.deliveryItemId &&
+        linkedin?.review?.(
+          document.revision,
+          dirty || conflict || missingPage || locked,
+          setReviewBlocked,
+        )}
       {linkedin ? (
         document?.reviewed &&
+        !awaitingGuest &&
         !dirty &&
         !missingPage &&
         !conflict && (
           <div className="space-y-2 text-sm">
+            {document.pageUrn && (
+              <LinkedInPublishing
+                document={document}
+                path={path}
+                canPublish={linkedin.canApprove}
+                busy={locked}
+                onBusy={(v) => setBusy(v ? "prepare" : null)}
+                onQueued={(deliveryItemId) => setSaved({ ...document, deliveryItemId })}
+                onChanged={() => setConflict(true)}
+              />
+            )}
             <p>{pdf("handoff", { page: document.pageName ?? pdf("manualTarget") })}</p>
             {draft.caption && (
               <Button variant="secondary" disabled={locked} onClick={() => void copyPost()}>

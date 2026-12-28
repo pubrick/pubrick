@@ -206,6 +206,7 @@ const ERROR_MESSAGE_KEYS: Record<ErrorCode, string> = {
   instagram_carousel_changed: "instagram_carousel_changed",
   linkedin_document_changed: "linkedin_document_changed",
   linkedin_document_render_failed: "linkedin_document_render_failed",
+  linkedin_delivery_locked: "linkedin_delivery_locked",
   instagram_studio_changed: "instagram_studio_changed",
   instagram_studio_text_overflow: "instagram_studio_text_overflow",
   instagram_studio_media_required: "instagram_studio_media_required",

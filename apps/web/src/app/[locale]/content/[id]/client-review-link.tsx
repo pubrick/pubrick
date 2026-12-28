@@ -31,12 +31,14 @@ export function ClientReviewLink({
   canCreate,
   editsPending = false,
   linkedinDocument = false,
+  onBlocked,
 }: {
   itemId: string;
   revision: string;
   canCreate: boolean;
   editsPending?: boolean;
   linkedinDocument?: boolean;
+  onBlocked?: (blocked: boolean) => void;
 }) {
   const t = useTranslations("ClientReviewLink");
   const tw = useTranslations("InstagramWeek");
@@ -147,6 +149,11 @@ export function ClientReviewLink({
     }
   }
 
+  const waiting = !status || !["approved", "none", "revoked"].includes(status.status);
+  useEffect(() => {
+    onBlocked?.(busy || waiting);
+  }, [busy, waiting, onBlocked]);
+
   const title = linkedinDocument ? tw("pdfApproval") : t("title");
   return (
     <Card className="mb-6" aria-label={title}>
@@ -195,6 +202,7 @@ export function ClientReviewLink({
       )}
       {status && !["none", "revoked", "approved"].includes(status.status) && (
         <p className="mt-2 text-sm text-fg-secondary">
+          {linkedinDocument && <>{tw("pdfGate")} </>}
           {expiredWeek ? tw("expired") : inWeek ? tw("gate") : t("approvalGateHint")}
         </p>
       )}
