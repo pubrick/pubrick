@@ -71,13 +71,17 @@ export class TopicsRepository {
     if (!rows.length) throw notFound("brand_not_found", "Brand not found");
   }
 
-  async list(orgId: string, brandId: string) {
+  async list(orgId: string, brandId: string, focusId?: string) {
     await this.requireBrand(orgId, brandId);
     return db
       .select(COLUMNS)
       .from(schema.topics)
       .where(and(eq(schema.topics.orgId, orgId), eq(schema.topics.brandId, brandId)))
-      .orderBy(desc(schema.topics.createdAt), desc(schema.topics.id))
+      .orderBy(
+        ...(focusId ? [desc(sql`${schema.topics.id} = ${focusId}::uuid`)] : []),
+        desc(schema.topics.createdAt),
+        desc(schema.topics.id),
+      )
       .limit(200);
   }
 

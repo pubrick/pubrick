@@ -25,6 +25,7 @@ import {
 import { organization } from "./auth.js";
 import { brands } from "./content.js";
 import { enumCheck } from "./enum-check.js";
+import { inboxMessages } from "./inbox.js";
 import { newsItems } from "./sources.js";
 
 export const topics = pgTable(
@@ -64,6 +65,7 @@ export const topics = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    uniqueIndex("topics_scope_id_idx").on(t.orgId, t.brandId, t.id),
     index("topics_org_brand_created_idx").on(t.orgId, t.brandId, t.createdAt),
     uniqueIndex("topics_org_brand_news_item_idx").on(t.orgId, t.brandId, t.newsItemId),
     uniqueIndex("topics_org_brand_suggestion_key_idx").on(t.orgId, t.brandId, t.suggestionKey),
@@ -86,6 +88,35 @@ export const topics = pgTable(
         or (${t.inspirationKind} in ('editorial_placeholder', 'memorable_date') and ${t.inspirationRefId} is not null and ${t.inspirationLabel} is not null and ${t.inspirationDate} is not null)`,
     ),
     check("topics_priority_check", sql`${t.priority} BETWEEN 1 AND 10`),
+  ],
+);
+
+/** Deleting either side removes only the link. No message text or author metadata is copied here. */
+export const inboxTopicLinks = pgTable(
+  "inbox_topic_links",
+  {
+    orgId: text("org_id").notNull(),
+    brandId: uuid("brand_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    messageId: uuid("message_id").primaryKey(),
+    topicId: uuid("topic_id").notNull().unique(),
+  },
+  (t) => [
+    foreignKey({
+      name: "inbox_topic_links_message_fk",
+      columns: [t.orgId, t.brandId, t.conversationId, t.messageId],
+      foreignColumns: [
+        inboxMessages.orgId,
+        inboxMessages.brandId,
+        inboxMessages.conversationId,
+        inboxMessages.id,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "inbox_topic_links_topic_fk",
+      columns: [t.orgId, t.brandId, t.topicId],
+      foreignColumns: [topics.orgId, topics.brandId, topics.id],
+    }).onDelete("cascade"),
   ],
 );
 

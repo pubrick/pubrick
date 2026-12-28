@@ -11,6 +11,8 @@ import {
   type InboxReplyInput,
   type InboxReplyResolution,
   type InboxStateInput,
+  type InboxTopicInput,
+  type InboxTopicResult,
   isPublicTelegramPostUrl,
 } from "@pubrick/shared";
 import {
@@ -45,6 +47,13 @@ import {
 
 const conversations = schema.inboxConversations;
 const messages = schema.inboxMessages;
+const links = schema.inboxTopicLinks;
+const messageLink = and(
+  eq(links.orgId, messages.orgId),
+  eq(links.brandId, messages.brandId),
+  eq(links.conversationId, messages.conversationId),
+  eq(links.messageId, messages.id),
+);
 const replies = schema.inboxReplies;
 const previews = schema.inboxSenderPreviews;
 const collections = schema.inboxCollectionClaims;
@@ -194,8 +203,9 @@ function conversationDto(row: Conversation): InboxConversationDto {
     collectionError: row.collectionError,
   };
 }
-function messageDto(row: Message) {
+function messageDto(row: Message, topicId: string | null) {
   return {
+    ...(topicId ? { topicId } : {}),
     id: row.id,
     providerMessageId: row.providerMessageId ?? requiredRow(row.instagramCommentId ?? undefined),
     ...(row.instagramUsername ? { username: row.instagramUsername } : {}),
@@ -509,6 +519,7 @@ export class InboxRepository {
     const rows = await tx
       .select({
         message: MESSAGE_COLUMNS,
+        topicId: links.topicId,
         receipt: {
           id: actions.id,
           messageId: actions.messageId,
@@ -522,6 +533,7 @@ export class InboxRepository {
       })
       .from(messages)
       .leftJoin(actions, action)
+      .leftJoin(links, messageLink)
       .where(
         and(
           eq(messages.orgId, orgId),
@@ -540,8 +552,8 @@ export class InboxRepository {
     const last = visible.at(-1)?.message;
     const now = await databaseNow(tx);
     return {
-      rows: visible.map(({ message, receipt }) => ({
-        ...messageDto(message),
+      rows: visible.map(({ message, receipt, topicId }) => ({
+        ...messageDto(message, topicId),
         hidden: message.instagramHidden,
         instagramAction: receipt ? instagramReceiptDto(receipt, now) : null,
       })),
@@ -562,8 +574,9 @@ export class InboxRepository {
     const expected = scope(orgId, brandId, "messages", id);
     const position = decode(cursor, messageCursorSchema, expected);
     const rows = await tx
-      .select(MESSAGE_COLUMNS)
+      .select({ ...MESSAGE_COLUMNS, topicId: links.topicId })
       .from(messages)
+      .leftJoin(links, messageLink)
       .where(
         and(
           eq(messages.orgId, orgId),
@@ -579,7 +592,7 @@ export class InboxRepository {
     const page = rows.slice(0, INBOX_PAGE_SIZE);
     const last = page.at(-1);
     return {
-      rows: page.map(messageDto),
+      rows: page.map((row) => messageDto(row, row.topicId)),
       nextCursor:
         rows.length > INBOX_PAGE_SIZE && last
           ? encode({
@@ -723,6 +736,61 @@ export class InboxRepository {
         return this.instagramMessages(tx, orgId, brandId, row, cursor, view);
       if (view) throw badRequest("invalid_request", "Pending comment pages require Instagram");
       return this.messagePage(tx, orgId, brandId, id, cursor);
+    });
+  }
+
+  async saveTopic(
+    orgId: string,
+    brandId: string,
+    id: string,
+    input: InboxTopicInput,
+  ): Promise<InboxTopicResult> {
+    return db.transaction(async (tx) => {
+      await actor(tx, orgId, brandId);
+      // Serialize with collection and other saves. A second editor must never rename the first idea.
+      await lockedConversation(tx, orgId, brandId, id);
+      const [message] = await tx
+        .select(MESSAGE_COLUMNS)
+        .from(messages)
+        .where(
+          and(
+            eq(messages.orgId, orgId),
+            eq(messages.brandId, brandId),
+            eq(messages.conversationId, id),
+            eq(messages.id, input.messageId),
+          ),
+        )
+        .for("share");
+      if (
+        !message ||
+        message.bodyTruncated ||
+        message.revision !== input.expectedMessageRevision ||
+        messageFingerprint(message) !== input.expectedMessageFingerprint
+      )
+        throw conflict(
+          "inbox_message_changed",
+          "Review the complete current message before saving an idea",
+        );
+      const [existing] = await tx
+        .select({ topicId: links.topicId })
+        .from(links)
+        .where(
+          and(
+            eq(links.orgId, orgId),
+            eq(links.brandId, brandId),
+            eq(links.conversationId, id),
+            eq(links.messageId, message.id),
+          ),
+        )
+        .for("share");
+      await assertSessionCurrent(tx);
+      if (existing) return { ...existing, created: false };
+      const topicId = randomUUID();
+      await tx.insert(schema.topics).values({ id: topicId, orgId, brandId, title: input.title });
+      await tx
+        .insert(links)
+        .values({ orgId, brandId, conversationId: id, messageId: message.id, topicId });
+      return { topicId, created: true };
     });
   }
 

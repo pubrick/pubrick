@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeNewlines } from "../provenance.js";
+import { topicCreateSchema } from "./topics.js";
 
 export const INBOX_FILTERS = ["open", "resolved", "all", "unread", "pending"] as const;
 export const INBOX_PLATFORMS = ["instagram_native", "telegram"] as const;
@@ -24,6 +25,14 @@ const actionTarget = {
   expectedMessageRevision: revision,
   expectedMessageFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 };
+export const inboxTopicSchema = z.strictObject({
+  messageId: actionTarget.messageId,
+  expectedMessageRevision: actionTarget.expectedMessageRevision,
+  expectedMessageFingerprint: actionTarget.expectedMessageFingerprint,
+  title: topicCreateSchema.shape.title,
+});
+export type InboxTopicInput = z.infer<typeof inboxTopicSchema>;
+export type InboxTopicResult = { topicId: string; created: boolean };
 export const instagramActionSchema = z.discriminatedUnion("action", [
   z.strictObject({
     ...actionTarget,
@@ -138,6 +147,7 @@ export type InboxConversationPageDto = {
   nextCursor: string | null;
 };
 export type InboxMessageDto = {
+  topicId?: string;
   id: string;
   providerMessageId: number | string;
   username?: string;
@@ -223,6 +233,7 @@ export const inboxConversationPageDtoSchema = z
   .strict();
 export const inboxMessageDtoSchema = z
   .object({
+    topicId: z.uuid().optional(),
     id: z.uuid(),
     providerMessageId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,30}$/)]),
     username: z.string().min(1).max(128).optional(),

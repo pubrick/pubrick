@@ -14,6 +14,7 @@ import {
   type InboxReplyInput,
   type InboxReplyResolution,
   type InboxStateInput,
+  type InboxTopicInput,
   type InstagramActionInput,
   type InstagramActionResolution,
   inboxCollectSchema,
@@ -25,6 +26,7 @@ import {
   inboxReplyResolutionSchema,
   inboxReplySchema,
   inboxStateSchema,
+  inboxTopicSchema,
   instagramActionResolutionSchema,
   instagramActionSchema,
 } from "@pubrick/shared";
@@ -93,6 +95,17 @@ export class InboxController {
     },
   ) {
     return this.inbox.messageList(org, brand, id, query.cursor, query.view);
+  }
+  @Post(":id/topic")
+  @HttpCode(200)
+  @EditorialCapability("author")
+  saveTopic(
+    @OrgId() org: string,
+    @Param("brandId", ParseUUIDPipe) brand: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(inboxTopicSchema)) body: InboxTopicInput,
+  ) {
+    return this.inbox.saveTopic(org, brand, id, body);
   }
   @Post(":id/state")
   @HttpCode(200)
