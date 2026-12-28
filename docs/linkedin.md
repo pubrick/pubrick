@@ -1,8 +1,7 @@
 # LinkedIn profiles, company Pages and PDF carousels
 
-Choose the delivery mode before you start. Pubrick can publish approved public
-text through OAuth. For a PDF carousel, download the file and upload it yourself.
-PDF export works without a LinkedIn application.
+Pubrick publishes approved text to profiles and company Pages. A connected
+Page can also publish a PDF carousel. Manual PDF export works without OAuth.
 
 ## Prepare a PDF carousel
 
@@ -11,8 +10,8 @@ PDF export works without a LinkedIn application.
    Save Instagram edits first if you want to carry them over. If there is no
    saved carousel, the editor starts from the post title and body.
 2. Enter a document title and choose a connected **Company Page** by name and ID,
-   or leave **Choose on LinkedIn** for a manual destination. This selection is a
-   reminder for the person uploading the file. It never schedules a post.
+   or leave **Choose on LinkedIn** for a manual destination. Saving a Page
+   does not schedule a post.
 3. Edit the LinkedIn text and preview each slide. Pubrick supports 2–10 portrait
    slides, up to 140 characters per slide, a 58-character document title and
    2,200 characters of accompanying text. These are editor limits. The PDF
@@ -21,14 +20,34 @@ PDF export works without a LinkedIn application.
    rights can then **Approve PDF**. Saving changes requires fresh approval.
    Instagram approval and the original slides stay intact. Changes to Instagram
    after the first PDF save do not overwrite the LinkedIn copy.
-5. Choose **Download PDF** and **Copy post text**. In LinkedIn, confirm the
-   posting identity, start a document post, attach the PDF, enter the title
-   and paste the text. A download creates no publication receipt in Pubrick.
+5. For client sign-off, choose **Create PDF review link** or add the saved
+   PDF to **Review week** alongside Instagram posts. Guests can read the caption,
+   see the selected Page and comment on individual pages. The link applies to
+   this version only. While active, it requires guest approval before download,
+   copying the caption or publishing. A guest decision never publishes a post.
+6. For a connected Page, add post text, choose **Publish to LinkedIn**, check
+   the Page name, numeric ID, title and caption, then confirm **Publish now**.
+   Pubrick queues a separate post. **View delivery status** opens that post,
+   including the exact PDF sent to the queue. A second click opens the same
+   delivery. The original Instagram destinations remain unchanged.
+7. For manual delivery, choose **Download PDF** and **Copy post text**. In
+   LinkedIn, confirm the posting identity, attach the PDF and paste the text.
+   A manual download creates no publication receipt.
 
-If a selected Page is disconnected, reconnect it or explicitly choose another
-destination and save for approval. A lost permission never switches the author
-to a personal profile. Guest collection approval, automatic PDF upload, LinkedIn
-analytics, inbox access and automatic token refresh are outside this workflow.
+The server uses the same slide renderer for saved previews, guest review and
+PDF generation. Keep fonts consistent across API replicas. Pubrick accepts
+files up to 25 MB. Each queued version counts toward workspace media storage.
+To change a queued version, stop the delivery if possible, then edit and approve
+a new version on the source post. Changing the source cannot recall a queued job.
+Reconnect a disconnected Page or explicitly select another destination and
+approve the change. Pubrick never falls back to a personal profile.
+
+## Page results
+
+An owner or administrator can enable [Page analytics](publication-results.md#linkedin-page-analytics)
+on a connected channel and optionally allow daily refresh. Results and CSV
+exports keep impressions separate from views. A display of a post tells you
+nothing about how many pages of the document someone read.
 
 ## Operator setup
 
@@ -82,7 +101,9 @@ check is not evidence that an otherwise current token was revoked.
 Before each send Pubrick rechecks the application grant, acting member and,
 for Pages, the organization permission and identity. The worker also verifies
 the credentials, destination and live send claim immediately before creation.
-Profile delivery uses three provider requests and Page delivery uses five.
+Text delivery uses three provider requests for a profile and five for a Page.
+For documents the worker also initializes an upload, uploads the PDF, checks
+processing up to four times and rechecks authorization before creating the post.
 Each request has a 30-second deadline. No database transaction stays open while
 waiting for LinkedIn.
 
@@ -120,5 +141,7 @@ Official references:
 - [Token introspection](https://learn.microsoft.com/en-us/linkedin/shared/authentication/token-introspection)
 - [Organization authorizations](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-authorizations/organization-authorizations)
 - [Organization lookup](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/organization-lookup-api)
+- [Documents API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/documents-api)
+- [Organization share statistics](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/organizations/share-statistics)
 - [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api)
 - [OIDC ID token validation](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)

@@ -22,7 +22,7 @@ publication action.
 5. The client opens the link on a phone or desktop and reviews each post separately. They can select a numbered slide or frame to include its number in a comment. A request for changes needs a comment. Each guest decision applies to the whole post.
 6. To revise one post, save the changes and prepare any changed carousel or Reel again. Choose **Update in week** in the post editor. The client can reopen the same URL. Earlier approvals on the other posts remain in place. The original expiry still applies.
 
-A post can belong to only one active review. **Revoke week link** closes access to the entire week, including its media. To start over after expiry, revoke the existing review before sharing again. Rendered Story files can be removed from the media library when the link expires or is revoked.
+A post and its LinkedIn PDF can each have one active review. **Revoke week link** closes access to the entire week, including its media. To start over after expiry, revoke the existing review before sharing again. Rendered Story files can be removed from the media library when the link expires or is revoked.
 
 For self-hosters rotating `APP_ENCRYPTION_KEY`, keep previous keys in the key ring until outstanding week links expire. Pubrick uses the key ring to recover the individual post links from the week invitation. The database stores hashes of the links.
 
@@ -31,7 +31,7 @@ For self-hosters rotating `APP_ENCRYPTION_KEY`, keep previous keys in the key ri
 1. Save a complete document in the LinkedIn editor. Check the caption, page order and destination, then choose **Create PDF review link** to share it alone. Copy the private URL immediately.
 2. To share several items together, open **Content → Review week** instead. Choose saved PDFs from the list, optionally select Instagram posts from the queue, and assign review days. One week holds up to ten items from one brand. Selecting both a PDF and its original post counts as two items.
 3. Guests see the document title, revision, selected LinkedIn Page (if any), caption and rendered pages. They can select a page number to reference it in a comment. A PDF link alone gives no access to the original post, channel versions or uncropped photos.
-4. Choose **Refresh client response** in the editor to see feedback. An active PDF review requires client approval for that exact revision before handoff. The team must still approve the document internally. A guest decision never publishes anything.
+4. Choose **Refresh client response** in the editor to see feedback. An active PDF review requires client approval for that exact revision before handoff. The team must still approve the document internally. A guest decision never publishes anything. Once a version enters the publication queue, save a new version before requesting a new decision.
 5. Saving a new version or changing the destination requires a new decision. Check the document and Page, then choose **Update in week** to keep the invitation URL. **Revoke week link** closes the entire collection. An independent link for the original post stays open.
 
 ## Scope and lifecycle
