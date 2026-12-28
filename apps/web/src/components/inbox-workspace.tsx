@@ -192,7 +192,7 @@ export function InboxList({ brandId }: { brandId: string }) {
       </Link>
       <div className="space-y-2">
         <Segmented
-          className="flex-wrap"
+          className="flex-wrap [&_button]:min-w-11 max-sm:[&_button]:grow max-sm:[&_button]:px-1.5"
           label={t("discussionView")}
           value={filter}
           onChange={(value) => changeView({ ...view, filter: value as InboxView["filter"] })}
@@ -297,19 +297,23 @@ export function InboxList({ brandId }: { brandId: string }) {
           {t("loadMore")}
         </Button>
       )}
-      <p className="max-w-3xl text-sm text-fg-secondary">{t("scope")}</p>
-      <p className="text-sm text-fg-secondary">
-        {t("connectHint")}{" "}
-        <Link
-          href={`/${locale}/settings/telegram`}
-          className="inline-flex min-h-11 items-center text-accent underline"
-        >
-          {t("settings")}
-        </Link>
-      </p>
-      <div>
-        <InstagramAccess brandId={brandId} hint="instagramHint" />
-      </div>
+      {!platform && <p className="max-w-3xl text-sm text-fg-secondary">{t("scope")}</p>}
+      {platform !== "instagram_native" && (
+        <p className="text-sm text-fg-secondary">
+          {t("connectHint")}{" "}
+          <Link
+            href={`/${locale}/settings/telegram`}
+            className="inline-flex min-h-11 items-center text-accent underline"
+          >
+            {t("settings")}
+          </Link>
+        </p>
+      )}
+      {platform !== "telegram" && (
+        <div>
+          <InstagramAccess brandId={brandId} hint="instagramHint" />
+        </div>
+      )}
       <form
         id="inbox-discovery"
         className="space-y-3"
