@@ -22,6 +22,14 @@ stores the PDF, approves the derived item and enqueues it together. Image refere
 key-share locks in media ID order. A deferred media foreign key permits parent
 cascades while protecting images still used by a saved document.
 
+A visual series takes the organization and brand key-share locks and
+the source content row for no-key update before checking the body revision
+and selected formats. It calls the same project writers in a fixed order
+(carousel, Reel, Stories, PDF) within that transaction. Their repeated
+parent locks refer to the same rows. Every writer sees the same media set
+and takes key-share locks by ascending media ID. No channel is selected
+and no delivery is queued during creation.
+
 The dated-topic planner, topic edits, and manual calendar writers serialize on
 the brand row with `FOR NO KEY UPDATE` before touching topics or calendar slots.
 Calendar admission takes `brands FOR KEY SHARE` before its slot `FOR UPDATE`
