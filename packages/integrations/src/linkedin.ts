@@ -7,6 +7,7 @@ import {
   readBodyAsText,
 } from "guarded-fetch";
 import { z } from "zod";
+import { documentStatusSchema, reviewedPdf, uploadSchema } from "./linkedin-document.js";
 import {
   AcceptedPublicationError,
   PermanentPublishError,
@@ -122,14 +123,14 @@ async function request(
   url: string,
   phase: Phase,
   headers: Record<string, string>,
-  body: string | URLSearchParams | undefined,
+  body: string | URLSearchParams | Uint8Array<ArrayBuffer> | undefined,
   options?: PublisherOptions,
 ): Promise<{ response: Response; deadlineAt: number }> {
   const deadlineAt = Date.now() + LINKEDIN_REQUEST_TIMEOUT_MS;
   let response: Response;
   try {
     response = await guardedFetch(url, {
-      method: body === undefined ? "GET" : "POST",
+      method: body === undefined ? "GET" : body instanceof Uint8Array ? "PUT" : "POST",
       headers: { Accept: "application/json", ...headers },
       body,
       httpsOnly: true,
@@ -165,10 +166,15 @@ async function request(
   return { response, deadlineAt };
 }
 
-async function verificationBody(response: Response, deadlineAt: number): Promise<unknown> {
+async function verificationBody(
+  response: Response,
+  deadlineAt: number,
+  document = false,
+): Promise<unknown> {
   if (!response.ok) {
-    // No create request has been attempted. A failed read cannot turn a verifier into delivery.
+    // Until Posts create, even an interrupted upload cannot have created a post.
     void response.body?.cancel().catch(() => undefined);
+    if (document) rejectDocumentResponse(response.status);
     if (response.status >= 400 && response.status < 500 && response.status !== 429)
       throw new PermanentPublishError(
         `LinkedIn could not verify the token with this application (HTTP ${response.status})`,
@@ -362,6 +368,85 @@ async function publishingProof(
   };
 }
 
+function rejectDocumentResponse(status: number): never {
+  const message = `LinkedIn could not prepare the PDF (HTTP ${status})`;
+  if (status === 429 || status >= 500) throw new TransientPublishError(message, status);
+  throw new PermanentPublishError(message, status);
+}
+
+async function prepareDocument(
+  pdf: ReturnType<typeof reviewedPdf>,
+  credentials: LinkedInCredentials,
+  application: LinkedInApplication,
+  expiresAt: number,
+  options?: PublisherOptions,
+) {
+  const headers = {
+    Authorization: `Bearer ${credentials.accessToken}`,
+    "LinkedIn-Version": LINKEDIN_API_VERSION,
+    "X-Restli-Protocol-Version": "2.0.0",
+  };
+  const documents = `${API_ORIGIN}/rest/documents`;
+  const init = await request(
+    `${documents}?action=initializeUpload`,
+    "preflight",
+    { ...headers, "Content-Type": "application/json" },
+    JSON.stringify({ initializeUploadRequest: { owner: credentials.authorUrn } }),
+    options,
+  );
+  const parsed = uploadSchema.safeParse(
+    await verificationBody(init.response, init.deadlineAt, true),
+  );
+  if (
+    !parsed.success ||
+    echoesSecret(parsed.data.value.document, credentials, application) ||
+    echoesSecret(parsed.data.value.uploadUrl, credentials, application)
+  )
+    throw new PermanentPublishError("LinkedIn did not provide a valid document upload destination");
+  const { uploadUrl, uploadUrlExpiresAt, document } = parsed.data.value;
+  await options?.beforeLinkedInCreate?.();
+  if (Date.now() >= uploadUrlExpiresAt || Date.now() / 1000 >= expiresAt)
+    throw new PermanentPublishError("LinkedIn authorization or upload expired before the transfer");
+
+  const uploaded = await request(
+    uploadUrl,
+    "preflight",
+    { Authorization: headers.Authorization, "Content-Type": "application/pdf" },
+    pdf.bytes,
+    options,
+  );
+  void uploaded.response.body?.cancel().catch(() => undefined);
+  if (uploaded.response.status !== 201) rejectDocumentResponse(uploaded.response.status);
+
+  // The Documents API is asynchronous. Only pending statuses advance to the
+  // next read. The worker reserves four requests and seven seconds of waits.
+  for (const delay of [0, 1000, 2000, 4000]) {
+    if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    if (Date.now() / 1000 >= expiresAt)
+      throw new PermanentPublishError("LinkedIn access token expired during document processing");
+    const result = await request(
+      `${documents}/${encodeURIComponent(document)}`,
+      "preflight",
+      headers,
+      undefined,
+      options,
+    );
+    const status = documentStatusSchema.safeParse(
+      await verificationBody(result.response, result.deadlineAt, true),
+    );
+    if (
+      !status.success ||
+      status.data.id !== document ||
+      status.data.owner !== credentials.authorUrn
+    )
+      throw new PermanentPublishError("LinkedIn did not confirm the uploaded PDF and its Page");
+    if (status.data.status === "PROCESSING_FAILED")
+      throw new PermanentPublishError("LinkedIn could not process the uploaded PDF");
+    if (status.data.status === "AVAILABLE") return { media: { id: document, title: pdf.title } };
+  }
+  throw new TransientPublishError("The LinkedIn PDF is still processing. No post was created.");
+}
+
 /** Escape the provider's documented little-text reserved alphabet once before JSON serialization. */
 function plainCommentary(text: string): string {
   return text.replace(/[\\|{}@[\]()<>#*_~]/g, (character) => `\\${character}`);
@@ -414,7 +499,7 @@ async function publicationResult(
         response.status,
       );
     }
-    // Empty bodies with a 201 and x-restli-id are the documented text-create receipt.
+    // Empty bodies with a 201 and x-restli-id are the documented Posts receipt.
     if (!body.trim()) return receipt;
     let raw: unknown;
     try {
@@ -484,13 +569,21 @@ export const linkedinPublisher: Publisher<LinkedInCredentials> = {
 
   async publish(rawCredentials, input, options): Promise<PublishResult> {
     if (input.image || input.video)
-      throw new PermanentPublishError(
-        "LinkedIn media publishing is unavailable; remove the attached image or video",
-      );
+      throw new PermanentPublishError("LinkedIn does not support attached images or videos here");
     if (typeof input.text !== "string" || !input.text.trim() || input.text.length > MAX_TEXT_LENGTH)
       throw new PermanentPublishError(`LinkedIn text must be 1..${MAX_TEXT_LENGTH} characters`);
     const { credentials, application } = credentialsAndApplication(rawCredentials, options);
-    const proof = await publishingProof(credentials, application, options);
+    const commentary = plainCommentary(input.text);
+    const pdf =
+      options?.linkedinDocument === undefined
+        ? undefined
+        : reviewedPdf(options.linkedinDocument, credentials.authorUrn);
+    const initial = await publishingProof(credentials, application, options);
+    const content = pdf
+      ? await prepareDocument(pdf, credentials, application, initial.expiresAt, options)
+      : undefined;
+    // A member's Page permission can change while LinkedIn processes a document.
+    const proof = content ? await publishingProof(credentials, application, options) : initial;
     if (proof.expiresAt <= Date.now() / 1000)
       throw new PermanentPublishError("LinkedIn access token has expired; reconnect the account");
     await options?.beforeLinkedInCreate?.();
@@ -507,7 +600,8 @@ export const linkedinPublisher: Publisher<LinkedInCredentials> = {
       },
       JSON.stringify({
         author: credentials.authorUrn,
-        commentary: plainCommentary(input.text),
+        commentary,
+        ...(content && { content }),
         visibility: "PUBLIC",
         distribution: {
           feedDistribution: "MAIN_FEED",
