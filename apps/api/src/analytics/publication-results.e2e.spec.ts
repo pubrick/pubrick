@@ -674,9 +674,18 @@ describe.skipIf(!url)("publication result cohorts", () => {
     writeComment.mockImplementationOnce(async () => {
       await send({ ...reply, operationKey: randomUUID() }).expect(409);
       await collect().expect(409);
+      const pending = (await message()).instagramAction;
+      expect(pending).toMatchObject({ status: "sending", canResolve: false });
+      await owner.agent
+        .post(`${url}/instagram-actions/${pending?.id}/resolve`)
+        .send({ outcome: "not_sent", inspectedProvider: true })
+        .expect(409);
+      // A transient receipt write failure must not trigger another provider request.
+      vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("Transient receipt failure"));
       return { status: "sent", externalId };
     });
-    const receipt = (await send(reply).expect(200)).body;
+    const receipt = (await send({ ...reply, messageId: reply.messageId.toUpperCase() }).expect(200))
+      .body;
     expect(receipt).toMatchObject({
       action: "reply",
       body: reply.body,
@@ -698,6 +707,9 @@ describe.skipIf(!url)("publication result cohorts", () => {
       { action: "reply", body: reply.body },
     ]);
     expect((await message()).instagramAction).toEqual(receipt);
+    inspectComment.mockResolvedValueOnce({ ...comment, owner: true });
+    await send(await input("hide")).expect(409);
+    expect(writeComment).toHaveBeenCalledTimes(1);
     await send(await input("hide")).expect(200);
     expect((await message()).hidden).toBe(true);
     await send(await input()).expect(409);

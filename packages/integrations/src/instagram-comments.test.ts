@@ -111,7 +111,7 @@ it("reads the complete trimmed text and visibility of the saved top-level commen
   const parsed = new URL(String(url));
   expect(parsed.origin + parsed.pathname).toBe(address);
   expect(Object.fromEntries(parsed.searchParams)).toEqual({
-    fields: "id,media,parent_id,text,hidden",
+    fields: "id,media,parent_id,text,hidden,user",
   });
   expect(options).toMatchObject({
     method: "GET",
@@ -120,6 +120,12 @@ it("reads the complete trimmed text and visibility of the saved top-level commen
   });
 });
 
+it("identifies an account owner's comment before offering moderation", async () => {
+  for (const user of ["88", { id: "88" }]) {
+    fetcher.mockResolvedValueOnce(Response.json({ ...snapshot, user }));
+    await expect(inspect()).resolves.toMatchObject({ owner: true });
+  }
+});
 it("refuses a different comment, reply, media or unverifiable snapshot", async () => {
   for (const patch of [
     { id: "123" },
