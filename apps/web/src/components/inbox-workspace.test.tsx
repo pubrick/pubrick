@@ -722,6 +722,50 @@ describe("Instagram comment actions", () => {
       `/en/brands/${brand}/inbox/${conversation}?filter=pending&platform=instagram_native`,
     );
   });
+  it("isolates pending pagination when the full discussion opens before the page returns", async () => {
+    const { current, comment, latest } = instagram();
+    navigationState.searchParams = new URLSearchParams("view=pending");
+    const pending = {
+      ...comment,
+      instagramAction: { ...latest, status: "unknown", canResolve: true, externalId: null },
+    };
+    current.messages.nextCursor = "full-2";
+    let finish!: (value: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        calls.push(String(url));
+        if (String(url).includes("cursor=pending-2"))
+          return new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+        if (String(url).includes("cursor=full-2")) return response({ rows: [], nextCursor: null });
+        return response(
+          String(url).includes("view=pending")
+            ? { ...current, messages: { rows: [pending], nextCursor: "pending-2" } }
+            : current,
+        );
+      }),
+    );
+    const discussion = () => <InboxConversation brandId={brand} conversationId={conversation} />;
+    const { rerender } = render(discussion());
+    const more = () => screen.findByRole("button", { name: en.Inbox.moreMessages });
+    await userEvent.click(await more());
+    expect(calls.at(-1)).toContain("/messages?view=pending&cursor=pending-2");
+    navigationState.searchParams = new URLSearchParams();
+    rerender(discussion());
+    await screen.findByRole("button", { name: "Reply" });
+    await act(async () => {
+      finish(
+        response({ rows: [{ ...pending, id: preview, body: "Delayed page" }], nextCursor: null }),
+      );
+    });
+    expect(screen.queryByText("Delayed page")).toBeNull();
+    await userEvent.click(await more());
+    expect(calls.at(-1)).toContain("/messages?cursor=full-2");
+  });
+
   it("keeps a disconnected receipt available and requires inspection before recording an outcome", async () => {
     const { access, latest, comment, open, writes } = instagram();
     access.canAct = access.enabled = false;
