@@ -103,8 +103,8 @@ services:
     restart: unless-stopped
 
   worker:
-    # Outlast bounded Meta verification/create and accepted-receipt recording.
-    stop_grace_period: 270s
+    # Allow a LinkedIn PDF upload, Page checks and durable receipt recording to finish.
+    stop_grace_period: 540s
     build: { context: ., dockerfile: docker/worker.Dockerfile }
     environment:
       WEB_ORIGIN: "${PUBLIC_ORIGIN:?set it in .env - the origin browsers use}"
