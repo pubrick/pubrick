@@ -366,6 +366,17 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
     const all = await owner.get(`${base()}?filter=all`).expect(200);
     expect(all.body.rows).toHaveLength(20);
     expect(all.body.nextCursor).toBeTruthy();
+    const telegram = await owner.get(`${base()}?filter=all&platform=telegram`).expect(200);
+    expect(telegram.body.rows).toHaveLength(20);
+    const cursor = encodeURIComponent(telegram.body.nextCursor);
+    for (const filter of [
+      "filter=all",
+      "filter=all&platform=instagram_native",
+      "filter=unread&platform=telegram",
+    ]) {
+      await owner.get(`${base()}?${filter}&cursor=${cursor}`).expect(400);
+    }
+    await owner.get(`${base()}?filter=all&platform=linkedin`).expect(400);
     const forged = JSON.parse(Buffer.from(all.body.nextCursor, "base64url").toString());
     forged.window = "9999999999999999999";
     await owner
@@ -772,6 +783,31 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
     const input = await draft(f);
     replyMode = "unknown";
     const unknown = (await owner.post(`${f.path}/replies`).send(input).expect(200)).body;
+    const pending = async () =>
+      inboxConversationPageDtoSchema
+        .parse((await owner.get(`${base()}?filter=pending&platform=telegram`).expect(200)).body)
+        .rows.find((row) => row.id === f.id);
+    await owner
+      .post(`${f.path}/state`)
+      .send({ action: "resolve", expectedActivityRevision: f.detail.conversation.activityRevision })
+      .expect(200);
+    expect(await pending()).toMatchObject({ pending: true, unread: false, resolved: true });
+    expect(
+      (await owner.get(`${base()}?filter=pending&platform=instagram_native`).expect(200)).body.rows,
+    ).toEqual([]);
+    // Keep an older unsettled receipt visible even when the most recent 50 are settled.
+    await db.execute(sql`insert into inbox_replies
+      (org_id,brand_id,conversation_id,message_id,actor_id,operation_key,sender_preview_id,
+       message_revision,target_body,target_provider_message_id,message_fingerprint,body,sender_label,
+       account_id,account_generation,status,created_at,finished_at)
+      select org_id,brand_id,conversation_id,message_id,actor_id,gen_random_uuid(),gen_random_uuid(),
+        message_revision,target_body,target_provider_message_id,message_fingerprint,body,sender_label,
+        account_id,account_generation,'failed',now()+interval '1 second',now()+interval '1 second'
+      from inbox_replies cross join generate_series(1,50) where id=${unknown.id}`);
+    const detail = inboxDetailDtoSchema.parse((await owner.get(f.path).expect(200)).body);
+    expect(detail.replies).toHaveLength(50);
+    expect(detail.replies[0]?.id).toBe(unknown.id);
+    expect(detail.blockedReply).toBe(true);
     expect(unknown.status).toBe("unknown");
     await owner
       .post(`${f.path}/replies`)
@@ -807,6 +843,7 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
       .post(`${f.path}/replies/${unknown.id}/resolve`)
       .send({ ...resolution, senderPreviewId: reconnected.id })
       .expect(200);
+    expect(await pending()).toBeUndefined();
     expect(settled.body.status).toBe("confirmed_not_sent");
     await owner
       .post(`${f.path}/replies/${unknown.id}/resolve`)

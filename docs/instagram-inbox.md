@@ -21,6 +21,32 @@ has finished the conversation.
 Pubrick starts with read access only. Publishing and Insights
 do not require comment access. No Telegram account or AI key is needed.
 
+## Find discussions that need attention
+
+Open the brand’s **Inbox** and select **Instagram** in the platform list.
+The filters apply to all saved discussions in this brand before paging.
+**Back to inbox** restores the selected platform and tab. A refresh starts
+at the newest matching discussion.
+
+- **Unread** shows activity the team has yet to mark as read. Reading a
+  discussion on screen leaves this flag alone.
+- **Pending** shows sends and moderation attempts still in progress or
+  awaiting confirmation. A discussion can be both **Resolved** and
+  **Outcome pending**. Closing a discussion never confirms a reply.
+- From **Pending**, open an Instagram discussion to see only the affected
+  comments, even when newer comments fill the first page. **Show all
+  comments** restores the full discussion and its usual controls.
+- Use **Refresh list** to see a teammate’s changes. Switching tabs and
+  refreshing the list read saved data only. **Choose a publication** lists
+  eligible posts across platforms separately.
+
+For example, the team resolved a discussion about a glaze before the reply
+was confirmed. Select **Pending**, open the post and [check the outcome](#if-the-outcome-is-unclear).
+After confirming the last outstanding action, return to **Resolved** to
+find the same discussion and its saved result.
+
+![The mobile Pending tab showing a resolved Instagram discussion with an unconfirmed outcome](examples/instagram-carousel/inbox-triage.png)
+
 ## Reply and moderate
 
 In the brand’s **Channels**, an owner or admin can choose **Allow replies

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { submitSignup } from "./signup";
 
-async function createStudio(page: Page, withObservation = false) {
+async function createStudio(page: Page, withObservation = false, pending = false) {
   const database = process.env.DATABASE_URL;
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: sandbox identity from the owned browser runner.
   const disposable = process.env.PUBRICK_E2E_DISPOSABLE;
@@ -136,6 +136,26 @@ async function createStudio(page: Page, withObservation = false) {
         select org_id,brand_id,id,'987','ceramics',1,'What temperature did you fire this at?',now() from thread`,
         [native, brand.id],
       );
+      if (pending) {
+        await pool.query(
+          `with target as (
+            update inbox_conversations set resolved_revision=1, read_revision=1 where brand_id=$1
+            returning id,brand_id,org_id
+          ), older as (
+            insert into inbox_messages(org_id,brand_id,conversation_id,instagram_comment_id,
+              instagram_username,first_collection_revision,body,published_at)
+            select org_id,brand_id,id,'986','porcelain',1,'Is this glaze food safe?',now()-interval '1 day' from target
+            returning *
+          )
+          insert into inbox_instagram_actions(org_id,brand_id,conversation_id,message_id,actor_id,
+            operation_key,generation,sender_label,comment_id,message_revision,message_fingerprint,
+            target_body,action,body,status,finished_at)
+          select org_id,brand_id,conversation_id,id,'synthetic',gen_random_uuid(),1,'claystudio',
+            instagram_comment_id,revision,repeat('c',64),body,'reply','This piece is decorative only.','unknown',now()
+          from older`,
+          [brand.id],
+        );
+      }
     }
   } finally {
     await pool.end();
@@ -490,4 +510,55 @@ test("mobile Instagram Inbox reviews one public reply, hides a comment and resto
   await expect(button("Reply")).toBeEnabled();
   expect(dispatched).toEqual(["reply", "hide", "show"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("mobile Inbox finds a pending reply on a resolved Instagram post and keeps the filters", async ({
+  page,
+}, testInfo) => {
+  const { brandId } = await createStudio(page, true, true);
+  await page.goto(`/en/brands/${brandId}/inbox`);
+  const platform = page.getByRole("combobox", { name: "Platform" });
+  await platform.selectOption("instagram_native");
+  const pending = page.getByRole("tab", { name: "Pending" });
+  await pending.click();
+  const post = page.getByRole("link", { name: /Glaze test.*Outcome pending/ });
+  await expect(post).toBeVisible();
+  await page.reload();
+  await expect(pending).toHaveAttribute("aria-selected", "true");
+  await expect(platform).toHaveValue("instagram_native");
+  await expect(post).toBeVisible();
+  await expect(page.getByText(/Connect a Telegram user account/)).toHaveCount(0);
+  const tabs = await page
+    .getByRole("tab")
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()));
+  expect(tabs).toHaveLength(5);
+  expect(new Set(tabs.map((tab) => tab.top)).size).toBe(1);
+  expect(tabs.every((tab) => tab.width >= 44 && tab.height >= 44)).toBe(true);
+  const screenshot = testInfo.outputPath("inbox-triage.png");
+  await page.screenshot({ path: screenshot, fullPage: true });
+  await testInfo.attach("Pending Instagram actions on mobile", {
+    path: screenshot,
+    contentType: "image/png",
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await post.click();
+  await expect(page.getByText("Is this glaze food safe?")).toBeVisible();
+  await expect(page.getByText("What temperature did you fire this at?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Review outcome" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Show all comments" }).click();
+  await expect(page.getByText("What temperature did you fire this at?")).toBeVisible();
+  await page.getByRole("link", { name: "Back to inbox" }).click();
+  await expect(pending).toHaveAttribute("aria-selected", "true");
+  await expect(platform).toHaveValue("instagram_native");
+  await post.click();
+  await page.getByRole("button", { name: "Review outcome" }).click();
+  await page.getByRole("checkbox", { name: "I checked this comment in Instagram." }).check();
+  await page.getByRole("button", { name: "Not applied", exact: true }).click();
+  await expect(page.getByText("No pending outcomes remain in this discussion.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to inbox" }).click();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  await expect(post).toHaveCount(0);
+  await page.getByRole("tab", { name: "Resolved" }).click();
+  await expect(page.getByRole("link", { name: /Glaze test.*Instagram/ })).toBeVisible();
 });

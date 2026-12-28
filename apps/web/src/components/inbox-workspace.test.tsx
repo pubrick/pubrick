@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import InboxConversationPage from "@/app/[locale]/brands/[id]/inbox/[conversationId]/page";
 import { signedInOrganization, signedInSession } from "@/test/auth-client.stub";
+import { navigationState } from "@/test/next-navigation.stub";
 import { act, render, renderAsync, screen, waitFor, within } from "@/test/render";
 import en from "../../messages/en.json";
 import ru from "../../messages/ru.json";
@@ -88,8 +89,72 @@ describe("supported conversation inbox UX", () => {
     await waitFor(() => expect(calls.some((url) => url.includes("filter=resolved"))).toBe(true));
     expect(screen.getByRole("link", { name: /Saved publication/ })).toHaveAttribute(
       "href",
-      `/en/brands/${brand}/inbox/${conversation}`,
+      `/en/brands/${brand}/inbox/${conversation}?filter=resolved`,
     );
+  });
+
+  it("filters pending discussions on the server and keeps the selected platform while paging", async () => {
+    const calls: string[] = [];
+    const row = {
+      ...detail().conversation,
+      platform: "instagram_native",
+      postUrl: null,
+      pending: true,
+      resolved: true,
+      unread: false,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        calls.push(String(url));
+        return response({
+          rows: [row],
+          nextCursor: String(url).includes("cursor=") ? null : "older+",
+        });
+      }),
+    );
+    render(<InboxList brandId={brand} />);
+    const user = userEvent.setup();
+    await screen.findByText("Saved publication");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Platform" }),
+      "instagram_native",
+    );
+    await user.click(screen.getByRole("tab", { name: "Pending" }));
+    const query = "filter=pending&platform=instagram_native";
+    expect(calls.at(-1)).toBe(`/api/brands/${brand}/inbox?${query}`);
+    expect(
+      await screen.findByRole("link", { name: /Saved publication.*Outcome pending/ }),
+    ).toHaveAttribute("href", `/en/brands/${brand}/inbox/${conversation}?${query}&view=pending`);
+    await user.click(screen.getByRole("button", { name: "More discussions" }));
+    expect(calls.at(-1)).toBe(`/api/brands/${brand}/inbox?${query}&cursor=older%2B`);
+    expect(screen.queryByText(/Connect a Telegram user account/)).toBeNull();
+    expect(screen.queryByText(en.Inbox.scope)).toBeNull();
+    expect(screen.getAllByText("Saved publication")).toHaveLength(1);
+  });
+
+  it("does not let a slow filter response replace the latest view", async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) =>
+        String(url).includes("filter=unread")
+          ? new Promise<Response>((resolve) => {
+              finish = resolve;
+            })
+          : response({ rows: [], nextCursor: null }),
+      ),
+    );
+    render(<InboxList brandId={brand} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "Unread" }));
+    await user.click(screen.getByRole("tab", { name: "Pending" }));
+    await act(async () => {
+      finish(response({ rows: [detail().conversation], nextCursor: null }));
+    });
+    expect(screen.queryByText("Saved publication")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("tab", { name: "Open" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("shows a read-only Instagram discussion without any Telegram reply controls", async () => {
@@ -352,6 +417,11 @@ describe("supported conversation inbox UX", () => {
     );
     render(<InboxConversation brandId={brand} conversationId={conversation} />);
     await screen.findByText("Saved publication");
+    const jump = screen.getByRole("link", { name: "Go to pending reply" });
+    const receipts = screen.getByRole("region", { name: en.Inbox.receipts });
+    expect(jump).toHaveAttribute("href", "#reply-receipts");
+    expect(receipts).toHaveAttribute("id", "reply-receipts");
+    expect(receipts).toHaveTextContent("Original uncertain reply");
     const user = userEvent.setup();
     expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: en.Inbox.settle }));
@@ -626,6 +696,81 @@ describe("Instagram comment actions", () => {
     expect(await screen.findByText(en.Inbox.instagramCollectVisibility)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Hide" })).toBeNull();
+  });
+
+  it("opens only pending Instagram comments, retains the return view and handles an empty refresh", async () => {
+    const { current, comment, latest } = instagram();
+    navigationState.searchParams = new URLSearchParams(
+      "filter=pending&platform=instagram_native&view=pending&returnTo=https://example.com",
+    );
+    comment.instagramAction = { ...latest, status: "unknown", canResolve: true, externalId: null };
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        calls.push(String(url));
+        return response(current);
+      }),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    await screen.findByText("@ceramics");
+    expect(calls).toEqual([`/api/brands/${brand}/inbox/${conversation}?view=pending`]);
+    expect(screen.getByRole("link", { name: "Back to inbox" })).toHaveAttribute(
+      "href",
+      `/en/brands/${brand}/inbox?filter=pending&platform=instagram_native`,
+    );
+    expect(screen.queryByRole("button", { name: en.Inbox.resolve })).toBeNull();
+    expect(screen.getByRole("button", { name: "Review outcome" })).toBeEnabled();
+    current.messages.rows = [];
+    await userEvent.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    expect(await screen.findByText("No pending outcomes remain in this discussion.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Show all comments" })).toHaveAttribute(
+      "href",
+      `/en/brands/${brand}/inbox/${conversation}?filter=pending&platform=instagram_native`,
+    );
+  });
+  it("isolates pending pagination when the full discussion opens before the page returns", async () => {
+    const { current, comment, latest } = instagram();
+    navigationState.searchParams = new URLSearchParams("view=pending");
+    const pending = {
+      ...comment,
+      instagramAction: { ...latest, status: "unknown", canResolve: true, externalId: null },
+    };
+    current.messages.nextCursor = "full-2";
+    let finish!: (value: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        calls.push(String(url));
+        if (String(url).includes("cursor=pending-2"))
+          return new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+        if (String(url).includes("cursor=full-2")) return response({ rows: [], nextCursor: null });
+        return response(
+          String(url).includes("view=pending")
+            ? { ...current, messages: { rows: [pending], nextCursor: "pending-2" } }
+            : current,
+        );
+      }),
+    );
+    const discussion = () => <InboxConversation brandId={brand} conversationId={conversation} />;
+    const { rerender } = render(discussion());
+    const more = () => screen.findByRole("button", { name: en.Inbox.moreMessages });
+    await userEvent.click(await more());
+    expect(calls.at(-1)).toContain("/messages?view=pending&cursor=pending-2");
+    navigationState.searchParams = new URLSearchParams();
+    rerender(discussion());
+    await screen.findByRole("button", { name: "Reply" });
+    await act(async () => {
+      finish(
+        response({ rows: [{ ...pending, id: preview, body: "Delayed page" }], nextCursor: null }),
+      );
+    });
+    expect(screen.queryByText("Delayed page")).toBeNull();
+    await userEvent.click(await more());
+    expect(calls.at(-1)).toContain("/messages?cursor=full-2");
   });
 
   it("keeps a disconnected receipt available and requires inspection before recording an outcome", async () => {

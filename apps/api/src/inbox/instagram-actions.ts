@@ -3,12 +3,11 @@ import { type BillingTransaction, schema } from "@pubrick/db";
 import { inspectInstagramComment, writeInstagramComment } from "@pubrick/integrations";
 import {
   decryptJson,
-  type InboxMessageDto,
   type InstagramActionDto,
   type InstagramActionInput,
   type InstagramActionResolution,
 } from "@pubrick/shared";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { conflict } from "../api-error";
 import { db } from "../db";
 import { env } from "../env";
@@ -46,7 +45,13 @@ const messageScope = (s: Scope, id: string) =>
     eq(messages.id, id),
   );
 
-function dto(r: Receipt, now: Date): InstagramActionDto {
+export function instagramReceiptDto(
+  r: Pick<
+    Receipt,
+    "id" | "messageId" | "action" | "body" | "status" | "senderLabel" | "createdAt" | "externalId"
+  >,
+  now: Date,
+): InstagramActionDto {
   return {
     id: r.id,
     messageId: r.messageId,
@@ -60,32 +65,6 @@ function dto(r: Receipt, now: Date): InstagramActionDto {
       r.status === "unknown" ||
       (r.status === "sending" && now.getTime() - r.createdAt.getTime() >= 120_000),
   };
-}
-
-export async function instagramReceipts(
-  tx: Tx,
-  orgId: string,
-  brandId: string,
-  conversationId: string,
-  rows: InboxMessageDto[],
-) {
-  if (!rows.length) return rows;
-  const latest = await tx
-    .selectDistinctOn([actions.messageId])
-    .from(actions)
-    .where(
-      and(
-        scope({ orgId, brandId, conversationId }),
-        inArray(
-          actions.messageId,
-          rows.map((r) => r.id),
-        ),
-      ),
-    )
-    .orderBy(actions.messageId, desc(actions.messageRevision));
-  const now = await databaseNow(tx);
-  const receipts = new Map(latest.map((r) => [r.messageId, dto(r, now)]));
-  return rows.map((row) => ({ ...row, instagramAction: receipts.get(row.id) ?? null }));
 }
 
 async function replay(tx: Tx, s: Scope, userId: string, input: InstagramActionInput) {
@@ -111,7 +90,7 @@ async function replay(tx: Tx, s: Scope, userId: string, input: InstagramActionIn
     saved.generation !== input.expectedGeneration
   )
     throw changed();
-  return dto(saved, await databaseNow(tx));
+  return instagramReceiptDto(saved, await databaseNow(tx));
 }
 
 async function review(tx: Tx, s: Scope, input: InstagramActionInput, commit: boolean) {
@@ -385,7 +364,7 @@ export async function resolveInstagramAction(
     const [saved] = await tx.select().from(actions).where(exact).for("update");
     if (!saved) throw new NotFoundException();
     const now = await databaseNow(tx);
-    if (!dto(saved, now).canResolve) throw changed();
+    if (!instagramReceiptDto(saved, now).canResolve) throw changed();
     const [resolved] = await tx
       .update(actions)
       .set({
@@ -406,6 +385,6 @@ export async function resolveInstagramAction(
       })
       .where(target);
     await assertSessionCurrent(tx);
-    return dto(resolved, now);
+    return instagramReceiptDto(resolved, now);
   });
 }
