@@ -74,6 +74,100 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     if (!asset) throw new Error("Missing fixture asset");
     return asset.id;
   }
+  it("reviews a separate PDF revision, checks the company and leaves Instagram approved", async () => {
+    const { client, uri, orgId, brandId, itemId, userId } = await studio();
+    const pdf = `/api/content/${itemId}/linkedin-document`;
+    const original = { caption: "Glazed", slides: slides() };
+    await client
+      .put(uri)
+      .send({ ...original, expectedRevision: 0 })
+      .expect(200);
+    await db
+      .update(schema.contentItems)
+      .set({ status: "approved" })
+      .where(eq(schema.contentItems.id, itemId));
+    expect((await client.get(pdf).expect(200)).text).toBe("null");
+    const pageUrn = "urn:li:organization:42";
+    const copy = {
+      ...original,
+      caption: "A workshop tour",
+      documentTitle: "Making cups",
+      pageUrn,
+      expectedRevision: 0,
+    };
+    await client
+      .put(pdf)
+      .send({ ...copy, pageUrn: "urn:li:person:42" })
+      .expect(400);
+    await client
+      .put(pdf)
+      .send({ ...copy, reviewed: true })
+      .expect(400);
+    for (const invalid of [
+      { documentTitle: "a\0b" },
+      { caption: "a\0b" },
+      { slides: copy.slides.map((s) => ({ ...s, text: "a\0b" })) },
+    ]) {
+      await client
+        .put(pdf)
+        .send({ ...copy, ...invalid })
+        .expect(400);
+    }
+    const foreign = await studio();
+    const page = {
+      orgId,
+      brandId,
+      platform: "linkedin" as const,
+      name: "My channel",
+      connectionTarget: pageUrn,
+      connectionAccount: "Studio",
+      connectionExpiresAt: new Date(Date.now() + 3600000),
+      credentialsEncrypted: "private",
+      healthOk: true,
+      healthCheckedAt: new Date(),
+    };
+    await db
+      .insert(schema.channels)
+      .values({ ...page, orgId: foreign.orgId, brandId: foreign.brandId });
+    await client.put(pdf).send(copy).expect(404);
+    await db.insert(schema.channels).values(page);
+    const image = await photo(orgId, brandId);
+    const edited = { ...copy, slides: copy.slides.map((s) => ({ ...s, mediaId: image })) };
+    const saved = await client.put(pdf).send(edited).expect(200);
+    expect(saved.body).toMatchObject({ revision: 1, reviewed: false, pageUrn, pageName: "Studio" });
+    expect(saved.text).not.toContain("private");
+    await foreign.client.get(pdf).expect(404);
+    await client.delete(`/api/media/${image}`).expect(409);
+    const check = (action: string, expectedRevision = 1) =>
+      client.post(`${pdf}/${action}`).send({ expectedRevision });
+    await check("export").expect(409);
+    await check("review", 2).expect(409);
+    await check("review").expect(200);
+    await check("export").expect(200);
+    expect((await client.get(pdf)).body.reviewed).toBe(true);
+    await db
+      .update(schema.channels)
+      .set({ credentialsEncrypted: null })
+      .where(eq(schema.channels.brandId, brandId));
+    await check("export").expect(404);
+    await client
+      .put(pdf)
+      .send({ ...copy, pageUrn: null, expectedRevision: 1 })
+      .expect(200);
+    await check("export", 2).expect(409);
+    await check("review").expect(409);
+    await client.delete(`/api/media/${image}`).expect(204);
+    expect((await client.get(uri)).body).toEqual({ revision: 1, ...original });
+    expect((await client.get(`/api/content/${itemId}`)).body.status).toBe("approved");
+    const [member] = await db
+      .update(schema.member)
+      .set({ role: "author" })
+      .where(eq(schema.member.userId, userId))
+      .returning({ id: schema.member.id });
+    if (!member) throw new Error("Missing member");
+    await db.insert(schema.brandAccess).values({ orgId, brandId, memberId: member.id });
+    await check("review", 2).expect(403);
+  });
   it("creates exactly once, replaces in order and leaves approved post data independent", async () => {
     const { client, uri, orgId, brandId, itemId } = await studio();
     const absent = await client.get(uri).expect(200).expect("Content-Type", /json/);

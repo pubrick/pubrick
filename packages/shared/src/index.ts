@@ -196,6 +196,7 @@ export {
   worstCaseSelfInflictedSeconds,
 } from "./jobs.js";
 export * from "./link-policy-defaults.js";
+export * from "./linkedin-document.js";
 export * from "./linkedin-environment.js";
 export * from "./meta-content.js";
 export * from "./meta-environment.js";
