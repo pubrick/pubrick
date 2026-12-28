@@ -137,6 +137,12 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     expect(saved.body).toMatchObject({ revision: 1, reviewed: false, pageUrn, pageName: "Studio" });
     expect(saved.text).not.toContain("private");
     await foreign.client.get(pdf).expect(404);
+    await foreign.client
+      .put(pdf)
+      .send({ ...copy, pageUrn: null, expectedRevision: 1 })
+      .expect(404);
+    await foreign.client.post(`${pdf}/review`).send({ expectedRevision: 1 }).expect(404);
+    await foreign.client.post(`${pdf}/export`).send({ expectedRevision: 1 }).expect(404);
     await client.delete(`/api/media/${image}`).expect(409);
     const check = (action: string, expectedRevision = 1) =>
       client.post(`${pdf}/${action}`).send({ expectedRevision });

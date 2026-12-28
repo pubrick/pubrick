@@ -73,6 +73,8 @@ const NOT_A_TENANT_LIST: Record<string, string> = {
     "one org-scoped search key setting, not a collection; search-credentials.e2e.spec.ts proves another org sees only its own configuration",
   "content/:id/instagram-studio/:format":
     "one versioned storyboard per scoped post and format, with tenant and brand isolation covered by instagram-studio.e2e.spec.ts",
+  "content/:id/linkedin-document":
+    "one versioned PDF per scoped post. instagram-carousel.e2e.spec.ts checks cross-organization reads, edits and approval",
   "content/:id/instagram-carousel":
     "one versioned project per scoped post; instagram-carousel.e2e.spec.ts verifies another organization cannot read or change it",
   "content/:id/claim-review":
