@@ -47,8 +47,12 @@ export class TopicsController {
   }
 
   @Get("outcomes")
-  outcomes(@OrgId() orgId: string, @Query("brandId", ParseUUIDPipe) brandId: string) {
-    return this.topics.outcomes(orgId, brandId);
+  outcomes(
+    @OrgId() orgId: string,
+    @Query("brandId", ParseUUIDPipe) brandId: string,
+    @Query("focusId", new ParseUUIDPipe({ optional: true })) focusId?: string,
+  ) {
+    return this.topics.outcomes(orgId, brandId, focusId);
   }
 
   @Post()
