@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { gunzipSync } from "node:zlib";
 import type { INestApplication } from "@nestjs/common";
@@ -28,6 +28,13 @@ describe.skipIf(!databaseUrl)("workspace data export against PostgreSQL", () => 
   const otherOrg = randomUUID();
   const brandId = randomUUID();
   const itemId = randomUUID();
+  const otherItemId = randomUUID();
+  const pdf = Buffer.concat([
+    Buffer.from("%PDF-1.6\n"),
+    Buffer.from([0, 255, 1, 128]),
+    Buffer.from("\n%%EOF"),
+  ]);
+  const pdfHash = createHash("sha256").update(pdf).digest("hex");
   const original = `retained-content-${randomUUID()}`;
   const forbiddenContent = `other-tenant-${randomUUID()}`;
   const secret = `provider-secret-${randomUUID()}`;
@@ -58,7 +65,34 @@ describe.skipIf(!databaseUrl)("workspace data export against PostgreSQL", () => 
     ]);
     await connection.db.insert(schema.contentItems).values([
       { id: itemId, orgId, brandId, body: original },
-      { orgId: otherOrg, brandId: otherBrand, body: forbiddenContent },
+      { id: otherItemId, orgId: otherOrg, brandId: otherBrand, body: forbiddenContent },
+    ]);
+    const delivery = {
+      orgId,
+      brandId,
+      sourceItemId: randomUUID(),
+      revision: 1,
+      deliveryItemId: itemId,
+      adaptationId: randomUUID(),
+      pageUrn: "urn:li:organization:17",
+      pageName: "Studio",
+      title: "Studio document",
+      caption: "A review",
+      sha256: pdfHash,
+      pdf,
+    };
+    const otherPdf = Buffer.from(forbiddenContent);
+    await connection.db.insert(schema.linkedinDocumentDeliveries).values([
+      delivery,
+      {
+        ...delivery,
+        orgId: otherOrg,
+        brandId: otherBrand,
+        deliveryItemId: otherItemId,
+        adaptationId: randomUUID(),
+        sha256: createHash("sha256").update(otherPdf).digest("hex"),
+        pdf: otherPdf,
+      },
     ]);
     ciphertext = encryptJson({ apiKey: secret }, process.env.APP_ENCRYPTION_KEY);
     await connection.db
@@ -160,7 +194,9 @@ describe.skipIf(!databaseUrl)("workspace data export against PostgreSQL", () => 
   });
 
   it("uses bounded native connection acquisition when an export pool is saturated", async () => {
-    const bounded = createDb(databaseUrl as string, { max: 1, connectionTimeoutMillis: 100 });
+    // pg applies the timeout to the initial TCP handshake too. Give the fixture
+    // time to connect so this assertion exercises waiting for a saturated pool.
+    const bounded = createDb(databaseUrl as string, { max: 1, connectionTimeoutMillis: 1000 });
     const held = await bounded.pool.connect();
     try {
       await expect(bounded.pool.connect()).rejects.toThrow("timeout");
@@ -188,10 +224,25 @@ describe.skipIf(!databaseUrl)("workspace data export against PostgreSQL", () => 
         if (!(chunk instanceof Uint8Array)) throw new Error("Invalid archive byte fixture");
         bytes.push(Buffer.from(chunk));
       }
+      if (stream.header.name === `linkedin-documents/${itemId}.pdf`)
+        expect(Buffer.concat(bytes)).toEqual(pdf);
       files.set(stream.header.name, Buffer.concat(bytes).toString());
     }
     const contents = [...files.values()].join("\n");
     expect(contents).toContain(original);
+    const filename = `linkedin-documents/${itemId}.pdf`;
+    expect(files.has(filename)).toBe(true);
+    expect(files.has(`linkedin-documents/${otherItemId}.pdf`)).toBe(false);
+    expect(JSON.parse(files.get(`linkedin-document-checksums/${itemId}.json`) ?? "null")).toEqual({
+      path: filename,
+      byteSize: pdf.length,
+      sha256: pdfHash,
+    });
+    const metadata = JSON.parse(
+      files.get("data/linkedinDocumentDeliveries/000001.ndjson") ?? "null",
+    );
+    expect(metadata).toMatchObject({ deliveryItemId: itemId, sha256: pdfHash });
+    expect(metadata).not.toHaveProperty("pdf");
     expect(contents).not.toContain(forbiddenContent);
     expect(contents).not.toContain(secret);
     expect(contents).not.toContain(ciphertext);
@@ -210,7 +261,27 @@ describe.skipIf(!databaseUrl)("workspace data export against PostgreSQL", () => 
     expect(exportedChannel).not.toHaveProperty("credentialsEncrypted");
     expect(JSON.parse(files.get("manifest.json") ?? "null")).toMatchObject({
       complete: true,
-      rowCounts: { contentItems: 1, aiCredentials: 1, channels: 1 },
+      linkedinDocumentCount: 1,
+      rowCounts: { contentItems: 1, aiCredentials: 1, channels: 1, linkedinDocumentDeliveries: 1 },
+    });
+  });
+
+  it("reads retained PDFs in the same snapshot as the delivery metadata", async () => {
+    const replacement = Buffer.from("Later revision");
+    await repo.withSnapshot(orgId, owner, new AbortController().signal, async (snapshot) => {
+      const change = async (value: Buffer) =>
+        connection.db
+          .update(schema.linkedinDocumentDeliveries)
+          .set({ pdf: value, sha256: createHash("sha256").update(value).digest("hex") })
+          .where(eq(schema.linkedinDocumentDeliveries.deliveryItemId, itemId));
+      await change(replacement);
+      try {
+        const documents = [];
+        for await (const document of snapshot.linkedinDocuments()) documents.push(document);
+        expect(documents).toEqual([{ deliveryItemId: itemId, sha256: pdfHash, pdf }]);
+      } finally {
+        await change(pdf);
+      }
     });
   });
 

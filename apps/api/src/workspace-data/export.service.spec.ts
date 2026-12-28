@@ -50,6 +50,7 @@ function snapshot(data: Record<string, Record<string, unknown>[]> = {}): ExportS
     capturedAt: new Date(0),
     members: () => rows([{ userId: "owner", role: "owner", createdAt: new Date(0) }]),
     rows: (policy) => rows(data[policy.key] ?? []),
+    linkedinDocuments: () => rows(data.pdfs ?? []),
   };
 }
 function repository(value: ExportSnapshot): Pick<WorkspaceExportRepository, "withSnapshot"> {
@@ -128,6 +129,29 @@ describe("portable workspace archive", () => {
       rowCounts: { contentItems: 1 },
     });
   });
+
+  it.each(["checksum", "oversize", "empty", "missing"] as const)(
+    "refuses a %s PDF before opening a download",
+    async (failure) => {
+      const deliveryItemId = randomUUID();
+      const pdf = Buffer.alloc(failure === "oversize" ? 25_000_001 : failure === "empty" ? 0 : 12);
+      const sha256 =
+        failure === "checksum" ? "0".repeat(64) : createHash("sha256").update(pdf).digest("hex");
+      const service = new WorkspaceExportService(
+        repository(
+          snapshot({
+            linkedinDocumentDeliveries: [{ deliveryItemId, sha256 }],
+            pdfs: failure === "missing" ? [] : [{ deliveryItemId, sha256, pdf }],
+          }),
+        ),
+      );
+      const start = vi.fn(() => capture().writable);
+      await expect(
+        service.stream("tenant-one", "owner", new AbortController().signal, start),
+      ).rejects.toThrow("LinkedIn document");
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
 
   it("starts the download only after the snapshot has committed", async () => {
     let committed = false;
