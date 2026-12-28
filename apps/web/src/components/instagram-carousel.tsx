@@ -38,6 +38,7 @@ type LinkedInOptions = {
   ) => ReactNode;
 };
 type Props = NativeHandoffProps & {
+  onOpen?: (format: "carousel" | "linkedin") => void;
   linkedin?: LinkedInOptions;
   contentId: string;
   brandId: string;
@@ -68,7 +69,13 @@ function CarouselCard(props: Props) {
           <p className="text-sm text-fg-secondary">{label("hint")}</p>
         </div>
         {!opened && (
-          <Button variant="secondary" onClick={() => setOpened(true)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              props.onOpen?.(props.linkedin ? "linkedin" : "carousel");
+              setOpened(true);
+            }}
+          >
             {label("open")}
           </Button>
         )}

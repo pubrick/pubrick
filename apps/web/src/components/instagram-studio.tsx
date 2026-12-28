@@ -22,6 +22,7 @@ import {
 } from "./instagram-studio-controls";
 
 type Props = NativeHandoffProps & {
+  onOpen?: (format: "reel" | "stories") => void;
   contentId: string;
   brandId: string;
   title: string | null;
@@ -41,6 +42,7 @@ function StudioCard(props: Props) {
     if (next === format || busy) return;
     if (dirty && !window.confirm(t("leave"))) return;
     setDirty(false);
+    props.onOpen?.(next);
     setFormat(next);
   }
   return (

@@ -9,7 +9,7 @@ const requireWeb = createRequire(resolve("apps/web/package.json"));
 const { unzipSync }: { unzipSync: (bytes: Uint8Array) => Record<string, Uint8Array> } =
   requireWeb("fflate");
 
-async function saveCarousel(page: Page, format: "carousel" | "pdf") {
+async function createSource(page: Page, format: "carousel" | "pdf" | "series") {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/en/signup");
   await page.getByLabel("Name", { exact: true }).fill("Studio editor");
@@ -33,6 +33,61 @@ async function saveCarousel(page: Page, format: "carousel" | "pdf") {
     "The bowl is made of earthenware with a black Raku glaze.\nIt dates to the early 17th century.";
   await page.getByLabel("Body", { exact: true }).fill(body);
   await page.getByRole("button", { name: "Create post", exact: true }).click();
+  return { body };
+}
+
+test("one saved post becomes four editable formats without changing the source", async ({
+  page,
+}) => {
+  const { body } = await createSource(page, "series");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Plan series").press("Enter");
+  const panel = page.getByRole("region", { name: "One post, four formats" });
+  await expect(panel.getByRole("checkbox", { name: "Instagram carousel" })).toBeFocused();
+  const pdf = panel.getByRole("checkbox", { name: "LinkedIn PDF" });
+  await pdf.press("Space");
+  await expect(panel.getByLabel("Document title")).toHaveCount(0);
+  await pdf.press("Space");
+  const text = "A Raku tea bowl";
+  const caption = "Studio notes on the black glaze.";
+  await panel.getByLabel("Slide text").fill(text);
+  await panel
+    .getByLabel("Upload a photo")
+    .setInputFiles("docs/examples/instagram-carousel/tea-bowl.jpg");
+  await expect(panel.getByLabel("Slide photo")).not.toHaveValue("");
+  const photo = await panel.getByLabel("Slide photo").inputValue();
+  await panel.getByLabel("Shared caption").fill(caption);
+  await expect(panel.getByLabel("Document title")).toHaveValue("A closer look at a tea bowl");
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button("Create formats").press("Enter");
+  await expect(panel.getByRole("status")).toContainText("Nothing has been published");
+  await expect(panel.getByRole("heading")).toBeFocused();
+  await page.reload();
+  await button("Plan series").click();
+  await expect(panel.getByText(/All formats are saved/)).toBeVisible();
+  await button("Close").click();
+  await button("Edit carousel").click();
+  await expect(page.getByLabel("Slide text")).toHaveValue(text);
+  await expect(page.getByLabel("Slide photo")).toHaveValue(photo);
+  await page.getByLabel("Slide text").fill("Carousel only");
+  await button("Save carousel").click();
+  await expect(page.getByText("Saved", { exact: true }).last()).toBeVisible();
+  await page.reload();
+  await button("Edit LinkedIn PDF").click();
+  await expect(page.getByLabel("Slide text")).toHaveValue(text);
+  await expect(page.getByLabel("LinkedIn post text")).toHaveValue(caption);
+  const studio = page.getByRole("region", { name: "Reels and Stories" });
+  for (const name of ["Reel", "Stories"]) {
+    await studio.getByRole("button", { name, exact: true }).click();
+    await expect(studio.getByLabel("On-screen text")).toHaveValue(text);
+    await expect(studio.getByLabel("Photo or clip", { exact: true })).toHaveValue(photo);
+    await expect(studio.getByLabel("Instagram caption")).toHaveValue(caption);
+  }
+  await expect(page.getByLabel("Body", { exact: true })).toHaveValue(body);
+});
+
+async function saveCarousel(page: Page, format: "carousel" | "pdf") {
+  const { body } = await createSource(page, format);
   const edit = page.getByRole("button", { name: "Edit carousel" });
   await edit.click();
   const text = page.getByLabel("Slide text", { exact: true });

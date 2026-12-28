@@ -55,6 +55,7 @@ import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
+import { VisualSeries } from "@/components/visual-series";
 import { usePoll } from "@/hooks/use-poll";
 import {
   type AdaptationStatus,
@@ -2873,47 +2874,60 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
       {canManageDraft && !isArchived && !item.linkedinDelivery && (
-        <>
-          <InstagramCarousel
-            key={item.id}
-            contentId={item.id}
-            destinations={nativeDestinations}
-            onPrepared={preparedInstagram}
-            onSaved={instagramProjectSaved}
-            brandId={item.brandId}
-            title={item.title}
-            body={item.body}
-          />
-          <LinkedInDocumentCard
-            contentId={item.id}
-            brandId={item.brandId}
-            title={item.title}
-            body={item.body}
-            linkedin={{
-              canApprove: canDecideDelivery,
-              review: (revision, editsPending, onBlocked) => (
-                <ClientReviewLink
-                  itemId={item.id}
-                  revision={String(revision)}
-                  canCreate={!isArchived && !item.linkedinDelivery}
-                  editsPending={editsPending}
-                  linkedinDocument
-                  onBlocked={onBlocked}
-                />
-              ),
-            }}
-          />
-          <InstagramStudio
-            key={`studio-${item.id}`}
-            contentId={item.id}
-            destinations={nativeDestinations}
-            onPrepared={preparedInstagram}
-            onSaved={instagramProjectSaved}
-            brandId={item.brandId}
-            title={item.title}
-            body={item.body}
-          />
-        </>
+        <VisualSeries
+          key={item.id}
+          contentId={item.id}
+          brandId={item.brandId}
+          editsPending={draftMoved || richDirty || masterConflict || bodySaveBusy}
+          onSaved={instagramProjectSaved}
+        >
+          {(onOpen) => (
+            <>
+              <InstagramCarousel
+                key={item.id}
+                onOpen={onOpen}
+                contentId={item.id}
+                destinations={nativeDestinations}
+                onPrepared={preparedInstagram}
+                onSaved={instagramProjectSaved}
+                brandId={item.brandId}
+                title={item.title}
+                body={item.body}
+              />
+              <LinkedInDocumentCard
+                onOpen={onOpen}
+                contentId={item.id}
+                brandId={item.brandId}
+                title={item.title}
+                body={item.body}
+                linkedin={{
+                  canApprove: canDecideDelivery,
+                  review: (revision, editsPending, onBlocked) => (
+                    <ClientReviewLink
+                      itemId={item.id}
+                      revision={String(revision)}
+                      canCreate={!isArchived && !item.linkedinDelivery}
+                      editsPending={editsPending}
+                      linkedinDocument
+                      onBlocked={onBlocked}
+                    />
+                  ),
+                }}
+              />
+              <InstagramStudio
+                key={`studio-${item.id}`}
+                onOpen={onOpen}
+                contentId={item.id}
+                destinations={nativeDestinations}
+                onPrepared={preparedInstagram}
+                onSaved={instagramProjectSaved}
+                brandId={item.brandId}
+                title={item.title}
+                body={item.body}
+              />
+            </>
+          )}
+        </VisualSeries>
       )}
 
       <InlineImages
