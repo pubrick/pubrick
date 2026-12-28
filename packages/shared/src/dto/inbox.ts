@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { normalizeNewlines } from "../provenance.js";
 
-export const INBOX_FILTERS = ["open", "resolved", "all"] as const;
+export const INBOX_FILTERS = ["open", "resolved", "all", "unread", "pending"] as const;
+export const INBOX_PLATFORMS = ["instagram_native", "telegram"] as const;
 export const INBOX_REPLY_STATUSES = [
   "sending",
   "sent",
@@ -70,8 +71,14 @@ const instagramControlsSchema = z.strictObject({
   editor: z.boolean(),
 });
 export const inboxQuerySchema = z
-  .object({ filter: z.enum(INBOX_FILTERS).default("open"), cursor })
+  .object({
+    filter: z.enum(INBOX_FILTERS).default("open"),
+    platform: z.enum(INBOX_PLATFORMS).optional(),
+    cursor,
+  })
   .strict();
+export const inboxDetailQuerySchema = z.strictObject({ view: z.literal("pending").optional() });
+export const inboxMessageQuerySchema = inboxDetailQuerySchema.extend({ cursor });
 export const inboxPageQuerySchema = z.object({ cursor }).strict();
 export const inboxCollectSchema = z.object({ publicationId: z.uuid() }).strict();
 export const inboxOlderSchema = z.object({ expectedCollectionRevision: revision }).strict();
@@ -126,7 +133,10 @@ export type InboxConversationDto = {
   latestWindowLimit: number;
   collectionError: string | null;
 };
-export type InboxConversationPageDto = { rows: InboxConversationDto[]; nextCursor: string | null };
+export type InboxConversationPageDto = {
+  rows: (InboxConversationDto & { pending: boolean })[];
+  nextCursor: string | null;
+};
 export type InboxMessageDto = {
   id: string;
   providerMessageId: number | string;
@@ -182,7 +192,7 @@ export type InboxPublicationDto = {
 export type InboxPublicationsPageDto = { rows: InboxPublicationDto[]; nextCursor: string | null };
 
 const instant = z.iso.datetime();
-export const inboxConversationDtoSchema = z
+const conversationFields = z
   .object({
     id: z.uuid(),
     publicationId: z.uuid(),
@@ -199,11 +209,15 @@ export const inboxConversationDtoSchema = z
     latestWindowLimit: z.literal(50),
     collectionError: z.string().nullable(),
   })
-  .strict()
-  .refine((row) => (row.platform === "instagram_native") === (row.postUrl === null));
+  .strict();
+const validPost = (row: z.infer<typeof conversationFields>) =>
+  (row.platform === "instagram_native") === (row.postUrl === null);
+export const inboxConversationDtoSchema = conversationFields.refine(validPost);
 export const inboxConversationPageDtoSchema = z
   .object({
-    rows: z.array(inboxConversationDtoSchema).max(INBOX_PAGE_SIZE),
+    rows: z
+      .array(conversationFields.extend({ pending: z.boolean() }).refine(validPost))
+      .max(INBOX_PAGE_SIZE),
     nextCursor: z.string().nullable(),
   })
   .strict();

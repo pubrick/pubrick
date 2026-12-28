@@ -341,31 +341,57 @@ export class InboxRepository {
   async list(orgId: string, brandId: string, query: InboxQuery) {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
-      const expected = scope(orgId, brandId, "conversations", query.filter);
+      const expected = scope(
+        orgId,
+        brandId,
+        "conversations",
+        query.filter,
+        ...(query.platform ? [query.platform] : []),
+      );
+      // Shared discussion state is independent of provider outcomes, including on resolved posts.
+      const pending = sql`case when c.instagram_media_id is not null then exists (
+        select 1 from inbox_instagram_actions a where a.org_id=c.org_id and a.brand_id=c.brand_id
+          and a.conversation_id=c.id and a.status in ('sending','unknown')
+      ) else exists (
+        select 1 from inbox_replies r where r.org_id=c.org_id and r.brand_id=c.brand_id
+          and r.conversation_id=c.id and r.status in ('sending','unknown')
+      ) end`;
+      const state = {
+        open: sql`c.resolved_revision is distinct from c.activity_revision`,
+        resolved: sql`c.resolved_revision = c.activity_revision`,
+        all: sql`true`,
+        unread: sql`c.read_revision < c.activity_revision`,
+        pending,
+      }[query.filter];
       const position = decode(query.cursor, cursorSchema, expected);
       const max = await tx.execute<{ seq: string }>(
         sql`select coalesce(max(seq), 0)::text as seq from inbox_activities where org_id = ${orgId} and brand_id = ${brandId}`,
       );
       const window = position?.window ?? requiredRow(max.rows[0]).seq;
       // Select a historical latest activity before paging, not a mutable local page sort.
-      const result = await tx.execute<Conversation & { activity_at: string }>(sql`
+      const result = await tx.execute<Conversation & { activity_at: string; pending: boolean }>(sql`
         with latest as (select distinct on (conversation_id) conversation_id, activity_at
           from inbox_activities where org_id = ${orgId} and brand_id = ${brandId} and seq <= ${window}::bigint
           order by conversation_id, seq desc)
-        select c.id, c.org_id as "orgId", c.brand_id as "brandId", c.publication_id as "publicationId", c.post_url as "postUrl", c.title,
+        select ${query.filter === "pending" ? sql`true` : pending} as pending, c.id, c.org_id as "orgId", c.brand_id as "brandId", c.publication_id as "publicationId", c.post_url as "postUrl", c.title,
           c.instagram_media_id as "instagramMediaId", c.peer_id::float8 as "peerId", c.root_id as "rootId", c.activity_revision as "activityRevision", c.read_revision as "readRevision", c.resolved_revision as "resolvedRevision",
           c.last_activity_at as "lastActivityAt", c.collection_revision as "collectionRevision", c.collected_at as "collectedAt", c.older_offset_id as "olderOffsetId",
           c.window_max_id as "windowMaxId", c.has_older as "hasOlder", c.collection_error as "collectionError", c.created_at as "createdAt",
           to_char(latest.activity_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as activity_at
         from inbox_conversations c inner join latest on latest.conversation_id = c.id
         where c.org_id = ${orgId} and c.brand_id = ${brandId}
-          ${query.filter === "open" ? sql`and (c.resolved_revision is null or c.resolved_revision <> c.activity_revision)` : query.filter === "resolved" ? sql`and c.resolved_revision = c.activity_revision` : sql``}
+          and ${state}
+          ${query.platform === "telegram" ? sql`and c.instagram_media_id is null` : query.platform === "instagram_native" ? sql`and c.instagram_media_id is not null` : sql``}
           ${position ? sql`and (latest.activity_at, c.id) < (${position.at}::timestamptz, ${position.id}::uuid)` : sql``}
         order by latest.activity_at desc, c.id desc limit ${INBOX_PAGE_SIZE + 1}`);
       const rows = result.rows.slice(0, INBOX_PAGE_SIZE);
       const last = rows.at(-1);
       return {
-        rows: rows.map((row) => ({ ...conversationDto(row), lastActivityAt: row.activity_at })),
+        rows: rows.map((row) => ({
+          ...conversationDto(row),
+          pending: row.pending,
+          lastActivityAt: row.activity_at,
+        })),
         nextCursor:
           result.rows.length > INBOX_PAGE_SIZE && last
             ? encode({ scope: expected, window, at: last.activity_at, id: last.id })
@@ -458,8 +484,9 @@ export class InboxRepository {
     brandId: string,
     row: Conversation,
     cursor?: string,
+    view?: "pending",
   ) {
-    const expected = scope(orgId, brandId, "instagram", row.id);
+    const expected = scope(orgId, brandId, "instagram", row.id, ...(view ? [view] : []));
     const position = decode(cursor, cursorSchema, expected);
     const window = position?.window ?? String(row.collectionRevision);
     if (BigInt(window) > BigInt(row.collectionRevision))
@@ -472,6 +499,11 @@ export class InboxRepository {
           eq(messages.orgId, orgId),
           eq(messages.brandId, brandId),
           eq(messages.conversationId, row.id),
+          view === "pending"
+            ? sql`${messages.id} in (select a.message_id from inbox_instagram_actions a
+            where a.org_id=${orgId} and a.brand_id=${brandId} and a.conversation_id=${row.id}
+            and a.status in ('sending','unknown'))`
+            : undefined,
           sql`${messages.instagramCommentId} is not null and ${messages.firstCollectionRevision}<=${window}::bigint`,
           position
             ? sql`(${messages.publishedAt},${messages.id}) < (${position.at}::timestamptz,${position.id}::uuid)`
@@ -536,7 +568,12 @@ export class InboxRepository {
     };
   }
 
-  async detail(orgId: string, brandId: string, id: string): Promise<InboxDetailDto> {
+  async detail(
+    orgId: string,
+    brandId: string,
+    id: string,
+    view?: "pending",
+  ): Promise<InboxDetailDto> {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
       const row = await lockedConversation(tx, orgId, brandId, id);
@@ -563,7 +600,7 @@ export class InboxRepository {
             ...conversationDto(row),
             hasOlder: row.hasOlder && available && current?.generation === row.instagramGeneration,
           },
-          messages: await this.instagramMessages(tx, orgId, brandId, row),
+          messages: await this.instagramMessages(tx, orgId, brandId, row, undefined, view),
           replies: [],
           instagram: {
             senderLabel: current?.sender?.replace(/^@/, "") || null,
@@ -581,6 +618,7 @@ export class InboxRepository {
           blockedReply: false,
         };
       }
+      if (view) throw badRequest("invalid_request", "Pending comment pages require Instagram");
       const savedReplies = await tx
         .select(REPLY_COLUMNS)
         .from(replies)
@@ -591,7 +629,11 @@ export class InboxRepository {
             eq(replies.conversationId, id),
           ),
         )
-        .orderBy(desc(replies.createdAt), desc(replies.id))
+        .orderBy(
+          desc(sql`${replies.status} in ('sending','unknown')`),
+          desc(replies.createdAt),
+          desc(replies.id),
+        )
         .limit(50);
       const [connected] = await tx
         .select({ id: schema.telegramSourceAccounts.orgId })
@@ -650,11 +692,13 @@ export class InboxRepository {
     });
   }
 
-  async messageList(orgId: string, brandId: string, id: string, cursor?: string) {
+  async messageList(orgId: string, brandId: string, id: string, cursor?: string, view?: "pending") {
     return db.transaction(async (tx) => {
       await actor(tx, orgId, brandId);
       const row = await lockedConversation(tx, orgId, brandId, id);
-      if (row.instagramMediaId) return this.instagramMessages(tx, orgId, brandId, row, cursor);
+      if (row.instagramMediaId)
+        return this.instagramMessages(tx, orgId, brandId, row, cursor, view);
+      if (view) throw badRequest("invalid_request", "Pending comment pages require Instagram");
       return this.messagePage(tx, orgId, brandId, id, cursor);
     });
   }

@@ -17,6 +17,8 @@ import {
   type InstagramActionInput,
   type InstagramActionResolution,
   inboxCollectSchema,
+  inboxDetailQuerySchema,
+  inboxMessageQuerySchema,
   inboxOlderSchema,
   inboxPageQuerySchema,
   inboxQuerySchema,
@@ -76,17 +78,21 @@ export class InboxController {
     @OrgId() org: string,
     @Param("brandId", ParseUUIDPipe) brand: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query(new ZodValidationPipe(inboxDetailQuerySchema)) query: { view?: "pending" },
   ) {
-    return this.inbox.detail(org, brand, id);
+    return this.inbox.detail(org, brand, id, query.view);
   }
   @Get(":id/messages")
   messages(
     @OrgId() org: string,
     @Param("brandId", ParseUUIDPipe) brand: string,
     @Param("id", ParseUUIDPipe) id: string,
-    @Query(new ZodValidationPipe(inboxPageQuerySchema)) query: { cursor?: string },
+    @Query(new ZodValidationPipe(inboxMessageQuerySchema)) query: {
+      cursor?: string;
+      view?: "pending";
+    },
   ) {
-    return this.inbox.messageList(org, brand, id, query.cursor);
+    return this.inbox.messageList(org, brand, id, query.cursor, query.view);
   }
   @Post(":id/state")
   @HttpCode(200)
