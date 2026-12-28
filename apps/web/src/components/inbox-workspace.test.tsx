@@ -606,6 +606,18 @@ describe("Instagram comment actions", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(ru.Errors.inbox_instagram_access);
   });
 
+  it("shows a late reply ID even when a person marked the reply absent", async () => {
+    const { open, comment, latest } = instagram();
+    comment.instagramAction = { ...latest, status: "confirmed_not_sent" };
+    const user = open();
+    expect(await screen.findByText(en.Inbox.instagramStatus.confirmed_not_sent)).toBeVisible();
+    expect(screen.getByText(/12345/)).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(en.Inbox.instagramContradiction);
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.type(screen.getByLabelText(en.Inbox.replyBody), "Good idea!");
+    expect(screen.getByRole("button", { name: en.Inbox.reviewSend })).toBeDisabled();
+  });
+
   it("requires a fresh collection when visibility is missing and blocks shortened targets", async () => {
     const { comment, current, open } = instagram();
     current.messages.rows.push({ ...comment, id: preview, bodyTruncated: true });
