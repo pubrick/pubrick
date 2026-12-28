@@ -118,6 +118,23 @@ describe("supported conversation inbox UX", () => {
     );
     expect(reply).toHaveValue("In progress");
   });
+  it("forgets a locally saved Inbox topic when a reload confirms its deletion", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) =>
+        init?.body ? response({ topicId: receipt, created: true }) : response(detail()),
+      ),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    await user.click(await screen.findByRole("button", { name: "Save as topic" }));
+    await user.click(screen.getByRole("button", { name: "Save topic" }));
+    expect(await screen.findByRole("link", { name: "Open topic" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    expect(await screen.findByRole("button", { name: "Save as topic" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Open topic" })).toBeNull();
+    expect(screen.queryByText("Saved to the topic bank")).toBeNull();
+  });
   it("keeps the Inbox topic action off incomplete messages and links saved topics in Russian", async () => {
     const current = detail();
     const row = fixtureRow(current.messages.rows[0]);
