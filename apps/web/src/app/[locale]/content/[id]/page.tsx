@@ -38,7 +38,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { FeedEntryAction } from "@/components/feed-controls";
-import { InstagramCarousel } from "@/components/instagram-carousel";
+import { InstagramCarousel, LinkedInDocumentCard } from "@/components/instagram-carousel";
 import { InstagramPublicationPreview } from "@/components/instagram-publication-preview";
 import { InstagramStudio } from "@/components/instagram-studio";
 import { MediaLibrary } from "@/components/media-library";
@@ -1946,6 +1946,11 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
   function channelLabel(channelId: string): string {
     const ch = channels.find((c) => c.id === channelId);
+    if (ch?.platform === "linkedin" && ch.connectionTarget?.startsWith("urn:li:organization:"))
+      return platformChannelLabel(
+        ch.platform,
+        `${ch.connection?.account || ch.name} · ${ch.connectionTarget.split(":").pop()}`,
+      );
     return ch ? platformChannelLabel(ch.platform, ch.name) : channelId;
   }
 
@@ -2843,6 +2848,15 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
             brandId={item.brandId}
             title={item.title}
             body={item.body}
+          />
+          <LinkedInDocumentCard
+            contentId={item.id}
+            brandId={item.brandId}
+            title={item.title}
+            body={item.body}
+            linkedin={{
+              canApprove: canDecideDelivery,
+            }}
           />
           <InstagramStudio
             key={`studio-${item.id}`}

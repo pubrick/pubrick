@@ -19,6 +19,7 @@
     "csv-stringify": "^6.8.3",
     "fflate": "^0.8.3",
     "html-escaper": "^3.0.3",
+    "jspdf": "4.2.1",
     "luxon": "3.7.2",
     "media-captions": "^0.0.18",
     "next": "^16.3.2",

@@ -3,12 +3,15 @@
 import {
   type InstagramCarousel as CarouselRecord,
   type InstagramCarouselSlide,
+  type LinkedinDocument,
   INSTAGRAM_CAROUSEL_LIMITS as limits,
 } from "@pubrick/shared";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
@@ -17,14 +20,18 @@ import {
   renderCarouselSlide,
 } from "@/lib/instagram-carousel-export";
 import { seedInstagramCarousel } from "@/lib/instagram-carousel-seed";
+import { connectedPages, type PageCandidate } from "@/lib/linkedin";
+import { buildLinkedinPdf } from "@/lib/linkedin-document-export";
 import { InstagramNativeHandoff, type NativeHandoffProps } from "./instagram-native-handoff";
 import {
-  downloadStudioZip,
+  downloadStudioFile,
   StudioMediaPicker,
   useStudioNavigationGuard,
 } from "./instagram-studio-controls";
 
+type LinkedInOptions = { canApprove: boolean };
 type Props = NativeHandoffProps & {
+  linkedin?: LinkedInOptions;
   contentId: string;
   brandId: string;
   title: string | null;
@@ -36,19 +43,26 @@ export function InstagramCarousel(props: Props) {
   return <CarouselCard key={props.contentId + props.brandId} {...props} />;
 }
 
+export function LinkedInDocumentCard(
+  props: Omit<Props, keyof NativeHandoffProps> & { linkedin: LinkedInOptions },
+) {
+  return <CarouselCard key={props.contentId + props.brandId} {...props} />;
+}
+
 function CarouselCard(props: Props) {
-  const t = useTranslations("InstagramCarousel");
+  const label = useTranslations(props.linkedin ? "LinkedInDocument" : "InstagramCarousel");
+
   const [opened, setOpened] = useState(false);
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">{t("title")}</h2>
-          <p className="text-sm text-fg-secondary">{t("hint")}</p>
+          <h2 className="text-lg font-semibold">{label("title")}</h2>
+          <p className="text-sm text-fg-secondary">{label("hint")}</p>
         </div>
         {!opened && (
           <Button variant="secondary" onClick={() => setOpened(true)}>
-            {t("open")}
+            {label("open")}
           </Button>
         )}
       </div>
@@ -139,17 +153,29 @@ function CarouselEditor({
   destinations,
   onPrepared,
   onSaved,
+  linkedin,
 }: Props) {
   const t = useTranslations("InstagramCarousel");
   const te = useTranslations("Errors");
-  const path = `/api/content/${contentId}/instagram-carousel`;
+  const pdf = useTranslations("LinkedInDocument");
+  const instagramPath = `/api/content/${contentId}/instagram-carousel`;
+  const isPdf = !!linkedin;
+  const path = isPdf ? `/api/content/${contentId}/linkedin-document` : instagramPath;
+  const [documentTitle, setDocumentTitle] = useState("");
+  const [pages, setPages] = useState<ReturnType<typeof connectedPages>>([]);
+  const [pageUrn, setPageUrn] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [fromInstagram, setFromInstagram] = useState(false);
+  type RecordData = CarouselRecord | LinkedinDocument;
   const source = useRef({ title, body });
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [saved, setSaved] = useState<CarouselRecord | null>(null);
+  const [saved, setSaved] = useState<RecordData | null>(null);
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState<"save" | "export" | "upload" | "prepare" | null>(null);
+  const [busy, setBusy] = useState<
+    "save" | "export" | "upload" | "prepare" | "review" | "copy" | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const actionLock = useRef(false);
@@ -165,13 +191,30 @@ function CarouselEditor({
     let active = true;
     setLoading(true);
     setError(null);
-    void api<CarouselRecord | null>(path)
-      .then((value) => {
+    void Promise.all([
+      api<RecordData | null>(path),
+      isPdf ? api<PageCandidate[]>(`/api/channels?brandId=${brandId}`) : [],
+    ])
+      .then(async ([value, channels]) => {
+        if (!active) return;
+        const original = isPdf && !value ? await api<CarouselRecord | null>(instagramPath) : null;
+        const initial = value ?? original;
         if (!active) return;
         setSaved(value);
+        setFromInstagram(!!original);
+        setCopied(false);
+        if (isPdf) {
+          setPages(connectedPages(channels));
+          const stored = value && "documentTitle" in value ? value : null;
+          setDocumentTitle(
+            stored?.documentTitle ??
+              (source.current.title || original?.slides[0]?.text || "").slice(0, 58),
+          );
+          setPageUrn(stored?.pageUrn ?? "");
+        }
         setDraft(
-          value
-            ? { caption: value.caption, slides: value.slides }
+          initial
+            ? { caption: initial.caption, slides: initial.slides }
             : seedInstagramCarousel(source.current.title, source.current.body),
         );
         setConflict(false);
@@ -186,9 +229,24 @@ function CarouselEditor({
     return () => {
       active = false;
     };
-  }, [path, reload, t, te]);
+  }, [path, brandId, instagramPath, isPdf, reload, t, te]);
+  const document = saved && "documentTitle" in saved ? saved : null;
+  const selectedPage = pages.find((p) => p.urn === pageUrn);
+  const missingPage = !!pageUrn && !selectedPage;
+  const pageRenamed =
+    !!document &&
+    document.pageUrn === pageUrn &&
+    !!selectedPage &&
+    document.pageName !== selectedPage.name;
   const dirty =
-    !!draft && (!saved || saved.caption !== draft.caption || saved.slides !== draft.slides);
+    !!draft &&
+    (!saved ||
+      saved.caption !== draft.caption ||
+      saved.slides !== draft.slides ||
+      (!!document &&
+        (documentTitle !== document.documentTitle ||
+          (pageUrn || null) !== document.pageUrn ||
+          pageRenamed)));
   useStudioNavigationGuard(dirty, t("leave"));
   function patchSlide(change: Partial<Pick<InstagramCarouselSlide, "text" | "mediaId">>) {
     setDraft(
@@ -212,10 +270,11 @@ function CarouselEditor({
     setBusy("save");
     setError(null);
     try {
-      const value = await api<CarouselRecord>(path, {
+      const value = await api<RecordData>(path, {
         method: "PUT",
         body: JSON.stringify({
           expectedRevision: saved?.revision ?? 0,
+          ...(isPdf ? { documentTitle: documentTitle.trim(), pageUrn: pageUrn || null } : {}),
           caption: draft.caption,
           slides: draft.slides,
         }),
@@ -223,10 +282,23 @@ function CarouselEditor({
       if (!live.current) return;
       setSaved(value);
       setDraft({ caption: value.caption, slides: value.slides });
-      await onSaved?.();
+      if ("documentTitle" in value) {
+        setDocumentTitle(value.documentTitle);
+        if (value.pageUrn && value.pageName) {
+          const { pageUrn: urn, pageName: name } = value;
+          setPages((current) => current.map((page) => (page.urn === urn ? { urn, name } : page)));
+        }
+        setFromInstagram(false);
+        setCopied(false);
+      } else await onSaved?.();
     } catch (cause) {
       if (!live.current) return;
-      if (cause instanceof ApiError && cause.code === "instagram_carousel_changed")
+      if (cause instanceof ApiError && cause.code === "channel_not_found")
+        setPages((current) => current.filter((page) => page.urn !== pageUrn));
+      if (
+        cause instanceof ApiError &&
+        (cause.code === "instagram_carousel_changed" || cause.code === "linkedin_document_changed")
+      )
         setConflict(true);
       setError(errorMessage(cause, t("saveFailed"), te));
     } finally {
@@ -234,10 +306,43 @@ function CarouselEditor({
       if (live.current) setBusy(null);
     }
   }
-  async function download() {
+  async function checkDocument(action: "review" | "export", revision: number) {
+    await api(`${path}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ expectedRevision: revision }),
+    });
+  }
+  async function copyPost() {
+    if (!draft || !document?.reviewed || actionLock.current || dirty || missingPage || conflict)
+      return;
+    actionLock.current = true;
+    setBusy("copy");
+    setError(null);
+    try {
+      await checkDocument("export", document.revision);
+      if (!live.current) return;
+      try {
+        await navigator.clipboard.writeText(draft.caption);
+        if (live.current) setCopied(true);
+      } catch {
+        if (live.current) setError(pdf("copyFailed"));
+      }
+    } catch (cause) {
+      if (!live.current) return;
+      if (cause instanceof ApiError && cause.code === "channel_not_found")
+        setPages((current) => current.filter((page) => page.urn !== pageUrn));
+      if (cause instanceof ApiError && cause.code === "linkedin_document_changed")
+        setConflict(true);
+      setError(errorMessage(cause, pdf("failed"), te));
+    } finally {
+      actionLock.current = false;
+      if (live.current) setBusy(null);
+    }
+  }
+  async function download(review = false) {
     if (!draft || actionLock.current) return;
     actionLock.current = true;
-    setBusy("export");
+    setBusy(review ? "review" : "export");
     setError(null);
     try {
       const images: Blob[] = [];
@@ -263,11 +368,25 @@ function CarouselEditor({
         }
         if (!live.current) return;
       }
+      if (document) {
+        const file = review ? null : await buildLinkedinPdf(images, document.documentTitle);
+        if (!live.current) return;
+        await checkDocument(review ? "review" : "export", document.revision);
+        if (!live.current) return;
+        if (file) downloadStudioFile(file, `linkedin-${contentId}-v${document.revision}.pdf`);
+        else setSaved({ ...document, reviewed: true });
+        return;
+      }
       const zip = await buildCarouselZip(images, draft.caption);
       if (!live.current) return;
-      downloadStudioZip(zip, `instagram-carousel-${contentId}.zip`);
+      downloadStudioFile(zip, `instagram-carousel-${contentId}.zip`);
     } catch (cause) {
-      if (live.current) setError(errorMessage(cause, t("downloadFailed"), te));
+      if (!live.current) return;
+      if (cause instanceof ApiError && cause.code === "channel_not_found")
+        setPages((current) => current.filter((page) => page.urn !== pageUrn));
+      if (cause instanceof ApiError && cause.code === "linkedin_document_changed")
+        setConflict(true);
+      setError(errorMessage(cause, isPdf ? pdf("failed") : t("downloadFailed"), te));
     } finally {
       actionLock.current = false;
       if (live.current) setBusy(null);
@@ -298,6 +417,45 @@ function CarouselEditor({
   const locked = !!busy || loading;
   return (
     <div className="space-y-4">
+      {linkedin && (
+        <>
+          {fromInstagram && <p className="text-sm text-fg-secondary">{pdf("source")}</p>}
+          <div className="grid gap-3 md:grid-cols-2">
+            <Input
+              required
+              label={pdf("documentTitle")}
+              maxLength={58}
+              value={documentTitle}
+              disabled={locked}
+              onChange={(e) => setDocumentTitle(e.target.value)}
+            />
+            <Select
+              label={pdf("page")}
+              value={pageUrn}
+              disabled={locked}
+              onChange={(e) => setPageUrn(e.target.value)}
+            >
+              <option value="">{pdf("manual")}</option>
+              {missingPage && (
+                <option disabled value={pageUrn}>
+                  {document?.pageUrn === pageUrn ? document.pageName : null} ·{" "}
+                  {pageUrn.split(":").pop()}
+                </option>
+              )}
+              {pages.map((page) => (
+                <option key={page.urn} value={page.urn}>
+                  {page.name} · {page.urn.split(":").pop()}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {missingPage && (
+            <p role="alert" className="text-sm text-danger">
+              {pdf("unavailable")}
+            </p>
+          )}
+        </>
+      )}
       <nav className="flex gap-2 overflow-x-auto pb-2" aria-label={t("slides")}>
         {draft.slides.map((entry, index) => (
           <button
@@ -392,7 +550,7 @@ function CarouselEditor({
         </div>
       </div>
       <Textarea
-        label={t("caption")}
+        label={isPdf ? pdf("caption") : t("caption")}
         value={draft.caption}
         maxLength={limits.caption}
         disabled={locked}
@@ -407,27 +565,75 @@ function CarouselEditor({
       )}
       {incomplete && <p className="text-sm text-fg-secondary">{t("incomplete")}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={locked || !dirty || conflict} onClick={() => void save()}>
-          {busy === "save" ? t("saving") : t("save")}
+        <Button
+          disabled={locked || !dirty || conflict || missingPage || (isPdf && !documentTitle.trim())}
+          onClick={() => void save()}
+        >
+          {busy === "save" ? t("saving") : isPdf ? pdf("save") : t("save")}
         </Button>
-        <Button variant="secondary" disabled={locked || incomplete} onClick={() => void download()}>
-          {busy === "export" ? t("exporting") : t("download")}
+        {linkedin?.canApprove && !document?.reviewed && (
+          <Button
+            variant="secondary"
+            disabled={locked || dirty || conflict || incomplete || missingPage}
+            onClick={() => void download(true)}
+          >
+            {busy === "review" ? pdf("checking") : pdf("approve")}
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          disabled={
+            locked ||
+            incomplete ||
+            (isPdf && (dirty || !document?.reviewed || conflict || missingPage))
+          }
+          onClick={() => void download()}
+        >
+          {isPdf
+            ? busy === "export"
+              ? pdf("exporting")
+              : pdf("download")
+            : busy === "export"
+              ? t("exporting")
+              : t("download")}
         </Button>
         <span role="status" className="text-sm text-fg-secondary">
-          {dirty ? t("unsaved") : t("saved")}
+          {dirty
+            ? t("unsaved")
+            : document
+              ? document.reviewed
+                ? pdf("approved")
+                : pdf("pending")
+              : t("saved")}
         </span>
       </div>
-      <InstagramNativeHandoff
-        contentId={contentId}
-        format="carousel"
-        revision={saved?.revision ?? 0}
-        slides={draft.slides}
-        destinations={destinations}
-        onPrepared={onPrepared}
-        disabled={dirty || conflict || incomplete}
-        busy={locked}
-        onBusy={(v) => setBusy(v ? "prepare" : null)}
-      />
+      {linkedin ? (
+        document?.reviewed &&
+        !dirty &&
+        !missingPage &&
+        !conflict && (
+          <div className="space-y-2 text-sm">
+            <p>{pdf("handoff", { page: document.pageName ?? pdf("manualTarget") })}</p>
+            {draft.caption && (
+              <Button variant="secondary" disabled={locked} onClick={() => void copyPost()}>
+                {copied ? pdf("copied") : pdf("copy")}
+              </Button>
+            )}
+          </div>
+        )
+      ) : (
+        <InstagramNativeHandoff
+          contentId={contentId}
+          format="carousel"
+          revision={saved?.revision ?? 0}
+          slides={draft.slides}
+          destinations={destinations}
+          onPrepared={onPrepared}
+          disabled={dirty || conflict || incomplete}
+          busy={locked}
+          onBusy={(v) => setBusy(v ? "prepare" : null)}
+        />
+      )}
     </div>
   );
 }
