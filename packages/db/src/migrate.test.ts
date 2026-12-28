@@ -1005,7 +1005,9 @@ function expectNoRowRewritten(
           }
           if (
             table === "channels" &&
-            (key === "metrics_auto_refresh" || key === "linkedin_insights_enabled")
+            (key === "metrics_auto_refresh" ||
+              key === "linkedin_insights_enabled" ||
+              key === "instagram_actions_enabled")
           ) {
             return afterRow[key] !== false;
           }

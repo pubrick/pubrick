@@ -139,7 +139,7 @@ describe.skipIf(!baseUrl)("Meta checkpoint foundation and populated upgrade on P
     return [
       (
         await pool.query(
-          "SELECT to_jsonb(c) - 'connection_application_id' - 'linkedin_insights_enabled' AS legacy FROM channels c WHERE id=$1",
+          "SELECT (to_jsonb(c) - 'connection_application_id' - 'linkedin_insights_enabled') || jsonb_build_object('instagram_actions_enabled', CASE WHEN to_jsonb(c) ? 'instagram_actions_enabled' THEN to_jsonb(c)->'instagram_actions_enabled' ELSE 'false'::jsonb END) AS legacy FROM channels c WHERE id=$1",
           [oldChannelId],
         )
       ).rows,
