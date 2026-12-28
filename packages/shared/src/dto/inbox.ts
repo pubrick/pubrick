@@ -14,6 +14,61 @@ export const INBOX_PAGE_SIZE = 20;
 export const INBOX_MAX_REPLY_LENGTH = 4000;
 const revision = z.number().int().nonnegative().max(2_147_483_647);
 const cursor = z.string().max(1024).optional();
+export const INSTAGRAM_MAX_REPLY_LENGTH = 1000;
+export const INSTAGRAM_ACTIONS = ["reply", "hide", "show"] as const;
+const actionTarget = {
+  operationKey: z.uuid(),
+  messageId: z.uuid(),
+  expectedGeneration: revision.min(1),
+  expectedMessageRevision: revision,
+  expectedMessageFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+};
+export const instagramActionSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...actionTarget,
+    action: z.literal("reply"),
+    body: z
+      .string()
+      .transform(normalizeNewlines)
+      .pipe(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(INSTAGRAM_MAX_REPLY_LENGTH)
+          .refine((v) => !v.includes("\0") && !/[\uD800-\uDFFF]/u.test(v)),
+      ),
+  }),
+  z.strictObject({ ...actionTarget, action: z.enum(["hide", "show"]) }),
+]);
+export type InstagramActionInput = z.infer<typeof instagramActionSchema>;
+export const instagramActionResolutionSchema = z.strictObject({
+  inspectedProvider: z.literal(true),
+  outcome: z.enum(["sent", "not_sent"]),
+});
+export type InstagramActionResolution = z.infer<typeof instagramActionResolutionSchema>;
+export const instagramActionDtoSchema = z.strictObject({
+  id: z.uuid(),
+  messageId: z.uuid(),
+  action: z.enum(INSTAGRAM_ACTIONS),
+  body: z.string().max(INSTAGRAM_MAX_REPLY_LENGTH).nullable(),
+  status: z.enum(INBOX_REPLY_STATUSES),
+  senderLabel: z.string().min(1).max(300),
+  createdAt: z.iso.datetime(),
+  canResolve: z.boolean(),
+  externalId: z
+    .string()
+    .regex(/^[1-9]\d{0,30}$/)
+    .nullable(),
+});
+export type InstagramActionDto = z.infer<typeof instagramActionDtoSchema>;
+const instagramControlsSchema = z.strictObject({
+  senderLabel: z.string().min(1).max(300).nullable(),
+  generation: revision,
+  enabled: z.boolean(),
+  canAct: z.boolean(),
+  editor: z.boolean(),
+});
 export const inboxQuerySchema = z
   .object({ filter: z.enum(INBOX_FILTERS).default("open"), cursor })
   .strict();
@@ -76,6 +131,8 @@ export type InboxMessageDto = {
   id: string;
   providerMessageId: number | string;
   username?: string;
+  hidden?: boolean | null;
+  instagramAction?: InstagramActionDto | null;
   body: string;
   bodyTruncated: boolean;
   revision: number;
@@ -101,6 +158,7 @@ export type InboxReplyDto = {
   receiptContradiction: boolean;
 };
 export type InboxDetailDto = {
+  instagram?: z.infer<typeof instagramControlsSchema>;
   conversation: InboxConversationDto;
   messages: InboxMessagesPageDto;
   replies: InboxReplyDto[];
@@ -154,6 +212,8 @@ export const inboxMessageDtoSchema = z
     id: z.uuid(),
     providerMessageId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,30}$/)]),
     username: z.string().min(1).max(128).optional(),
+    hidden: z.boolean().nullable().optional(),
+    instagramAction: instagramActionDtoSchema.nullable().optional(),
     body: z.string().max(4000),
     bodyTruncated: z.boolean(),
     revision,
@@ -198,6 +258,7 @@ export const inboxReplyDtoSchema = z
   .strict();
 export const inboxDetailDtoSchema = z
   .object({
+    instagram: instagramControlsSchema.optional(),
     conversation: inboxConversationDtoSchema,
     messages: inboxMessagesPageDtoSchema,
     replies: z.array(inboxReplyDtoSchema).max(50),

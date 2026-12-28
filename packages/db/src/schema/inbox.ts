@@ -1,4 +1,8 @@
-import { INBOX_REPLY_STATUSES } from "@pubrick/shared";
+import {
+  INBOX_REPLY_STATUSES,
+  INSTAGRAM_ACTIONS,
+  INSTAGRAM_MAX_REPLY_LENGTH,
+} from "@pubrick/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -94,6 +98,7 @@ export const inboxMessages = pgTable(
     conversationId: uuid("conversation_id").notNull(),
     providerMessageId: integer("provider_message_id"),
     instagramCommentId: text("instagram_comment_id"),
+    instagramHidden: boolean("instagram_hidden"),
     instagramUsername: text("instagram_username"),
     firstCollectionRevision: integer("first_collection_revision"),
     body: text("body").notNull(),
@@ -103,6 +108,11 @@ export const inboxMessages = pgTable(
     editedAt: timestamp("edited_at", { withTimezone: true }),
   },
   (t) => [
+    check(
+      "inbox_instagram_visibility_check",
+      sql`${t.instagramHidden} is null or ${t.instagramCommentId} is not null`,
+    ),
+    unique("inbox_instagram_action_target").on(t.id, t.instagramCommentId),
     uniqueIndex("inbox_instagram_comment_idx").on(t.conversationId, t.instagramCommentId),
     index("inbox_instagram_page_idx")
       .on(t.conversationId, t.publishedAt, t.id)
@@ -298,6 +308,74 @@ export const inboxReplyEvidence = pgTable(
     check(
       "inbox_reply_evidence_bounds_check",
       sql`${t.providerMessageId} > 0 and length(${t.evidenceKey}) = 64 and (${t.externalUrl} is null or length(${t.externalUrl}) between 1 and 2048)`,
+    ),
+  ],
+);
+
+/** Persist before dispatch. A missing provider response must never trigger automatic replay. */
+export const inboxInstagramActions = pgTable(
+  "inbox_instagram_actions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    brandId: uuid("brand_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    actorId: text("actor_id").notNull(),
+    operationKey: uuid("operation_key").notNull(),
+    generation: integer("generation").notNull(),
+    senderLabel: text("sender_label").notNull(),
+    commentId: text("comment_id").notNull(),
+    messageRevision: integer("message_revision").notNull(),
+    messageFingerprint: text("message_fingerprint").notNull(),
+    targetBody: text("target_body").notNull(),
+    action: text("action", { enum: INSTAGRAM_ACTIONS }).notNull(),
+    body: text("body"),
+    status: text("status", { enum: INBOX_REPLY_STATUSES }).notNull().default("sending"),
+    externalId: text("external_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: text("resolved_by"),
+  },
+  (t) => [
+    foreignKey({
+      name: "inbox_instagram_action_message_fk",
+      columns: [t.orgId, t.brandId, t.conversationId, t.messageId],
+      foreignColumns: [
+        inboxMessages.orgId,
+        inboxMessages.brandId,
+        inboxMessages.conversationId,
+        inboxMessages.id,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "inbox_instagram_action_target_fk",
+      columns: [t.messageId, t.commentId],
+      foreignColumns: [inboxMessages.id, inboxMessages.instagramCommentId],
+    }).onDelete("cascade"),
+    uniqueIndex("inbox_instagram_action_operation_idx").on(t.orgId, t.actorId, t.operationKey),
+    uniqueIndex("inbox_instagram_action_pending_idx")
+      .on(t.messageId)
+      .where(sql`${t.status} in ('sending','unknown')`),
+    index("inbox_instagram_action_history_idx").on(
+      t.conversationId,
+      t.messageId,
+      t.messageRevision,
+    ),
+    enumCheck("inbox_instagram_action_status_check", t.status, INBOX_REPLY_STATUSES),
+    enumCheck("inbox_instagram_action_kind_check", t.action, INSTAGRAM_ACTIONS),
+    check(
+      "inbox_instagram_action_input_check",
+      sql`${t.generation}>0 and ${t.messageRevision}>=0 and ${t.messageFingerprint} ~ '^[0-9a-f]{64}$' and length(${t.senderLabel}) between 1 and 300 and length(${t.targetBody}) between 1 and 4000 and
+ ((${t.action}='reply' and ${t.body} is not null and length(trim(${t.body})) between 1 and ${sql.raw(String(INSTAGRAM_MAX_REPLY_LENGTH))}) or (${t.action}<>'reply' and ${t.body} is null))`,
+    ),
+    check(
+      "inbox_instagram_action_outcome_check",
+      sql`(${t.status}='sending')=(${t.finishedAt} is null) and (${t.resolvedAt} is null)=(${t.resolvedBy} is null) and (${t.status} in ('confirmed_sent','confirmed_not_sent'))=(${t.resolvedAt} is not null)
+ and (${t.externalId} is null or (${t.action}='reply' and ${t.externalId} ~ '^[1-9][0-9]{0,30}$')) and (${t.status}<>'sent' or ${t.action}<>'reply' or ${t.externalId} is not null)`,
     ),
   ],
 );

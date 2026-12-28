@@ -718,10 +718,27 @@ describe.skipIf(!url)("publication result cohorts", () => {
     writeComment.mockResolvedValueOnce({ status: "failed" });
     expect((await send(await input()).expect(200)).body.status).toBe("failed");
     expect(writeComment).toHaveBeenCalledTimes(5);
-    await db
-      .update(schema.member)
-      .set({ role: "author" })
-      .where(eq(schema.member.organizationId, owner.orgId));
+    const grantRole = async (role: "editor" | "author") => {
+      const [member] = await db
+        .update(schema.member)
+        .set({ role })
+        .where(eq(schema.member.organizationId, owner.orgId))
+        .returning({ id: schema.member.id });
+      if (!member) throw new Error("Missing membership");
+      await db
+        .insert(schema.brandAccess)
+        .values({ orgId: owner.orgId, brandId: owner.brandId, memberId: member.id });
+    };
+    await grantRole("editor");
+    expect((await detail()).instagram?.canAct).toBe(true);
+    await enable(false).expect(403);
+    inspectComment.mockImplementationOnce(async () => {
+      await db.delete(schema.brandAccess).where(eq(schema.brandAccess.brandId, owner.brandId));
+      return comment;
+    });
+    await send(await input()).expect(403);
+    expect(writeComment).toHaveBeenCalledTimes(5);
+    await grantRole("author");
     expect((await detail()).instagram?.canAct).toBe(false);
     await send(await input()).expect(403);
     await enable(false).expect(403);

@@ -70,6 +70,7 @@ export const channels = pgTable(
     /** Non-secret immutable destination for adapters with a canonical target. */
     connectionTarget: text("connection_target"),
     /** CAS fence for managed authorization, replacement and disconnect. */
+    instagramActionsEnabled: boolean("instagram_actions_enabled").notNull().default(false),
     connectionGeneration: integer("connection_generation").default(0).notNull(),
     connectionAccount: text("connection_account"),
     /** Server-owned application lineage for managed Meta tokens; never user-editable. */
@@ -91,6 +92,10 @@ export const channels = pgTable(
     index("channels_org_id_idx").on(t.orgId),
     index("channels_brand_id_idx").on(t.brandId),
     uniqueIndex("channels_org_brand_id_idx").on(t.orgId, t.brandId, t.id),
+    check(
+      "channels_instagram_actions_check",
+      sql`not ${t.instagramActionsEnabled} or (${t.platform}='instagram_native' and ${t.connectionGeneration}>0 and ${t.credentialsEncrypted} is not null)`,
+    ),
     check("channels_connection_generation_check", sql`${t.connectionGeneration} >= 0`),
     check(
       "channels_connection_application_check",

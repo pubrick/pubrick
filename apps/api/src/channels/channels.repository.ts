@@ -27,6 +27,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { badRequest, conflict, notFound } from "../api-error";
 import { db } from "../db";
 import { env, linkedinApplication, metaApplications } from "../env";
+import { commentsGrant } from "../inbox/instagram-inbox.repository";
 import { holdOrganization } from "../organization-lock";
 import { QueueService } from "../queue/queue.service";
 import { tenantQuotaMode, withQuotaErrors } from "../tenant-quota";
@@ -56,6 +57,7 @@ const PUBLIC_COLUMNS = {
     'connectedAt', ${schema.channels.connectionConnectedAt}, 'disconnectedAt', ${schema.channels.connectionDisconnectedAt}
   ) else null end`,
   metricsAutoRefresh: schema.channels.metricsAutoRefresh,
+  instagramActionsEnabled: schema.channels.instagramActionsEnabled,
   linkedinInsightsEnabled: schema.channels.linkedinInsightsEnabled,
   createdAt: schema.channels.createdAt,
   /**
@@ -260,7 +262,11 @@ export class ChannelsRepository {
    */
   async update(orgId: string, id: string, data: ChannelUpdate) {
     return db.transaction(async (tx) => {
-      if (data.metricsAutoRefresh !== undefined || data.linkedinInsightsEnabled !== undefined) {
+      if (
+        data.instagramActionsEnabled !== undefined ||
+        data.metricsAutoRefresh !== undefined ||
+        data.linkedinInsightsEnabled !== undefined
+      ) {
         const [account] = await tx
           .select({ brandId: schema.channels.brandId, platform: schema.channels.platform })
           .from(schema.channels)
@@ -290,6 +296,9 @@ export class ChannelsRepository {
           linkedinPage: linkedinPageSql(),
           linkedinGrant: linkedinGrantSql(Boolean(linkedinApplication), undefined, false),
           enabled: schema.channels.linkedinInsightsEnabled,
+          instagramComments: commentsGrant(),
+          account: schema.channels.connectionAccount,
+          generation: schema.channels.connectionGeneration,
           insights: instagramGrantSql(metaApplications.instagram_native?.clientId),
         })
         .from(schema.channels)
@@ -303,6 +312,14 @@ export class ChannelsRepository {
           channel.platform === "linkedin" ? "linkedin_oauth_required" : "meta_oauth_required",
           "Reconnect this account through authorization; tokens cannot be pasted",
         );
+      if (data.instagramActionsEnabled !== undefined) {
+        if (channel.platform !== "instagram_native")
+          throw badRequest("invalid_request", "Instagram account required");
+        if (channel.generation !== data.expectedGeneration)
+          throw conflict("inbox_snapshot_changed", "Reload the reconnected channel");
+        if (data.instagramActionsEnabled && (!channel.instagramComments || !channel.account))
+          throw conflict("inbox_instagram_access", "Reconnect with comment access first");
+      }
       if (data.linkedinInsightsEnabled !== undefined && !channel.linkedinPage)
         throw badRequest("invalid_request", "LinkedIn analytics require a company Page");
       if (data.linkedinInsightsEnabled && !channel.linkedinGrant)
@@ -330,6 +347,7 @@ export class ChannelsRepository {
         .update(schema.channels)
         .set({
           ...(data.name === undefined ? {} : { name: data.name }),
+          instagramActionsEnabled: data.instagramActionsEnabled,
           ...(data.linkedinInsightsEnabled === undefined
             ? {}
             : {

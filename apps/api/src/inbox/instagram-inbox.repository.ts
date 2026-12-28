@@ -42,6 +42,9 @@ export async function instagramPublication(
         mediaId: p.externalId,
         target: c.connectionTarget,
         generation: c.connectionGeneration,
+        expiresAt: c.connectionExpiresAt,
+        sender: c.connectionAccount,
+        enabled: c.instagramActionsEnabled,
         cipher: c.credentialsEncrypted,
         allowed: commentsGrant(),
         eligible: eligibleInstagramReceipt(),
@@ -171,6 +174,7 @@ export async function saveInstagramPage(
             conversationId: thread.id,
             instagramCommentId: message.id,
             instagramUsername: message.username,
+            instagramHidden: message.hidden ?? null,
             body: message.body,
             bodyTruncated: message.bodyTruncated,
             publishedAt: message.publishedAt,
@@ -182,10 +186,11 @@ export async function saveInstagramPage(
           set: {
             body: sql`excluded.body`,
             bodyTruncated: sql`excluded.body_truncated`,
+            instagramHidden: sql`excluded.instagram_hidden`,
             instagramUsername: sql`excluded.instagram_username`,
             revision: sql`${messages.revision}+1`,
           },
-          setWhere: sql`(${messages.body},${messages.bodyTruncated},${messages.instagramUsername}) is distinct from (excluded.body,excluded.body_truncated,excluded.instagram_username)`,
+          setWhere: sql`(${messages.body},${messages.bodyTruncated},${messages.instagramUsername},${messages.instagramHidden}) is distinct from (excluded.body,excluded.body_truncated,excluded.instagram_username,excluded.instagram_hidden)`,
         })
         .returning({ id: messages.id })
     : [];

@@ -14,6 +14,8 @@ import {
   type InboxReplyInput,
   type InboxReplyResolution,
   type InboxStateInput,
+  type InstagramActionInput,
+  type InstagramActionResolution,
   inboxCollectSchema,
   inboxOlderSchema,
   inboxPageQuerySchema,
@@ -21,6 +23,8 @@ import {
   inboxReplyResolutionSchema,
   inboxReplySchema,
   inboxStateSchema,
+  instagramActionResolutionSchema,
+  instagramActionSchema,
 } from "@pubrick/shared";
 import { ActiveOrgGuard } from "../org/active-org.guard";
 import { BrandScope } from "../org/brand-scope.decorator";
@@ -28,6 +32,7 @@ import { EditorialCapability } from "../org/editorial-capability.decorator";
 import { OrgId } from "../org/org-id.decorator";
 import { ZodValidationPipe } from "../validation.pipe";
 import { InboxRepository } from "./inbox.repository";
+import { actOnInstagramComment, resolveInstagramAction } from "./instagram-actions";
 
 @Controller("brands/:brandId/inbox")
 @UseGuards(ActiveOrgGuard)
@@ -104,6 +109,29 @@ export class InboxController {
     @Body(new ZodValidationPipe(inboxOlderSchema)) body: { expectedCollectionRevision: number },
   ) {
     return this.inbox.older(org, brand, id, body.expectedCollectionRevision);
+  }
+  @Post(":id/instagram-actions")
+  @HttpCode(200)
+  @EditorialCapability("editor")
+  instagramAction(
+    @OrgId() org: string,
+    @Param("brandId", ParseUUIDPipe) brand: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(instagramActionSchema)) body: InstagramActionInput,
+  ) {
+    return actOnInstagramComment(org, brand, id, body);
+  }
+  @Post(":id/instagram-actions/:actionId/resolve")
+  @HttpCode(200)
+  @EditorialCapability("editor")
+  instagramResolution(
+    @OrgId() org: string,
+    @Param("brandId", ParseUUIDPipe) brand: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("actionId", ParseUUIDPipe) actionId: string,
+    @Body(new ZodValidationPipe(instagramActionResolutionSchema)) body: InstagramActionResolution,
+  ) {
+    return resolveInstagramAction(org, brand, id, actionId, body);
   }
   @Post(":id/replies")
   @HttpCode(200)

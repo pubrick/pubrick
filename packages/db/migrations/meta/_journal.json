@@ -1023,6 +1023,13 @@
       "when": 1798473814506,
       "tag": "0146_instagram_comment_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1798476773376,
+      "tag": "0147_instagram_comment_actions",
+      "breakpoints": true
     }
   ]
 }

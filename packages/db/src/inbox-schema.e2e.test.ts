@@ -144,4 +144,49 @@ describe.skipIf(!url)("normalized inbox database boundaries", () => {
         .rows[0],
     ).toEqual({ status: "sent", external_message_id: 991 });
   });
+  it("binds Instagram receipts to an exact comment, with one unsettled action and a durable reply ID", async () => {
+    const pool = connection.pool;
+    await expect(
+      pool.query("update inbox_messages set instagram_hidden=true where id=$1", [message]),
+    ).rejects.toThrow("inbox_instagram_visibility_check");
+    const thread = insertedId(
+      await pool.query<{ id: string }>(
+        `insert into inbox_conversations(org_id,brand_id,publication_id,title,instagram_media_id,instagram_target,instagram_generation)
+      values($1,$2,$3,'Studio','123','instagram:88',1) returning id`,
+        [org, brand, randomUUID()],
+      ),
+    );
+    const target = insertedId(
+      await pool.query<{ id: string }>(
+        `insert into inbox_messages(org_id,brand_id,conversation_id,instagram_comment_id,first_collection_revision,instagram_hidden,body,published_at)
+      values($1,$2,$3,'17890000000000001',1,false,'Kiln?',now()) returning id`,
+        [org, brand, thread],
+      ),
+    );
+    const operation = randomUUID();
+    const insert = (comment: string, key: string) =>
+      pool.query<{ id: string }>(
+        `insert into inbox_instagram_actions(org_id,brand_id,conversation_id,message_id,actor_id,operation_key,generation,sender_label,comment_id,message_revision,message_fingerprint,target_body,action,body)
+      values($1,$2,$3,$4,'owner',$5,1,'studio',$6,1,repeat('a',64),'Kiln?','reply','Yes') returning id`,
+        [org, brand, thread, target, key, comment],
+      );
+    const id = "17890000000000001";
+    await expect(insert("123", operation)).rejects.toThrow("inbox_instagram_action_target_fk");
+    const receipt = insertedId(await insert(id, operation));
+    await expect(insert(id, randomUUID())).rejects.toThrow("inbox_instagram_action_pending_idx");
+    await expect(
+      pool.query("update inbox_instagram_actions set status='sent',finished_at=now() where id=$1", [
+        receipt,
+      ]),
+    ).rejects.toThrow("inbox_instagram_action_outcome_check");
+    await pool.query(
+      "update inbox_instagram_actions set status='sent',finished_at=now(),external_id='17890000000000002' where id=$1",
+      [receipt],
+    );
+    await expect(insert(id, operation)).rejects.toThrow("inbox_instagram_action_operation_idx");
+    await pool.query("delete from inbox_conversations where id=$1", [thread]);
+    expect(
+      (await pool.query("select id from inbox_instagram_actions where id=$1", [receipt])).rows,
+    ).toHaveLength(0);
+  });
 });
