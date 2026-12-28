@@ -3761,7 +3761,19 @@
     "instagramReplyId": "Instagram reply ID · {id}",
     "instagramContradiction": "Instagram returned a reply ID after this reply was marked as absent. Check the post before replying again.",
     "instagramReload": "Reload the saved discussion before taking another action on this comment.",
-    "instagramCollectAgain": "Collect comments to see the latest text and visibility."
+    "instagramCollectAgain": "Collect comments to see the latest text and visibility.",
+    "discussionView": "Discussion status",
+    "pendingTab": "Pending",
+    "pendingBadge": "Outcome pending",
+    "platform": "Platform",
+    "allPlatforms": "All platforms",
+    "pendingHint": "Replies and moderation still being sent or awaiting confirmation, including in resolved discussions.",
+    "pendingEmpty": "No pending outcomes here. Clear filters to return to open discussions.",
+    "clearFilters": "Clear filters",
+    "pendingComments": "Only comments with pending actions are shown. Check Instagram before recording an outcome.",
+    "allComments": "Show all comments",
+    "pendingDone": "No pending outcomes remain in this discussion.",
+    "pendingTelegram": "Go to pending reply"
   },
   "MetaConnections": {
     "insights": "Instagram permissions",

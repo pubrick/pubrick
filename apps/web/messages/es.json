@@ -3761,7 +3761,19 @@
     "instagramReplyId": "ID de respuesta en Instagram · {id}",
     "instagramContradiction": "Instagram devolvió un ID después de marcar esta respuesta como ausente. Consulta la publicación antes de volver a responder.",
     "instagramReload": "Recarga la conversación guardada antes de volver a actuar sobre este comentario.",
-    "instagramCollectAgain": "Recopila los comentarios para ver el texto y la visibilidad actuales."
+    "instagramCollectAgain": "Recopila los comentarios para ver el texto y la visibilidad actuales.",
+    "discussionView": "Estado de la conversación",
+    "pendingTab": "Pendientes",
+    "pendingBadge": "Resultado pendiente",
+    "platform": "Plataforma",
+    "allPlatforms": "Todas las plataformas",
+    "pendingHint": "Respuestas y acciones de moderación en curso o sin confirmar, incluso en conversaciones resueltas.",
+    "pendingEmpty": "No hay resultados pendientes. Borra los filtros para volver a las conversaciones abiertas.",
+    "clearFilters": "Borrar filtros",
+    "pendingComments": "Solo se muestran comentarios con acciones pendientes. Comprueba Instagram antes de registrar el resultado.",
+    "allComments": "Mostrar todos los comentarios",
+    "pendingDone": "Ya no quedan resultados pendientes en esta conversación.",
+    "pendingTelegram": "Ir a la respuesta pendiente"
   },
   "MetaConnections": {
     "insights": "Permisos de Instagram",

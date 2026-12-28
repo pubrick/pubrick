@@ -2,11 +2,13 @@
 
 import {
   INBOX_FILTERS,
+  INBOX_PLATFORMS,
   type InboxConversationPageDto,
   type InboxDetailDto,
   type InboxMessageDto,
   type InboxMessagesPageDto,
   type InboxPublicationsPageDto,
+  type InboxQuery,
   type InboxReplyDto,
   type InboxReplyInput,
   type InboxSenderPreviewDto,
@@ -14,7 +16,7 @@ import {
   isOrganizationManager,
 } from "@pubrick/shared";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -26,6 +28,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -74,13 +77,43 @@ function InstagramAccess({
   );
 }
 
+type InboxView = Pick<InboxQuery, "filter" | "platform">;
+
+function readView(params: Pick<URLSearchParams, "get">): InboxView {
+  return {
+    filter: INBOX_FILTERS.find((value) => value === params.get("filter")) ?? "open",
+    platform: INBOX_PLATFORMS.find((value) => value === params.get("platform")),
+  };
+}
+
+// Only copy supported view choices. Cursors and arbitrary URL parameters never cross routes.
+function viewSuffix({ filter, platform }: InboxView, pendingOnly = false) {
+  const params = new URLSearchParams();
+  if (filter !== "open") params.set("filter", filter);
+  if (platform) params.set("platform", platform);
+  if (pendingOnly) params.set("view", "pending");
+  return params.size ? `?${params}` : "";
+}
+
 export function InboxList({ brandId }: { brandId: string }) {
   const t = useTranslations("Inbox");
   const te = useTranslations("Errors");
   const locale = useLocale();
   const router = useRouter();
   const base = `/api/brands/${brandId}/inbox`;
-  const [filter, setFilter] = useState<(typeof INBOX_FILTERS)[number]>("open");
+  const params = useSearchParams();
+  const [view, setView] = useState(() => readView(params));
+  const { filter, platform } = view;
+  function changeView(next: InboxView) {
+    const suffix = viewSuffix(next);
+    window.history.replaceState(null, "", `${window.location.pathname}${suffix}`);
+    setView(next);
+  }
+  useEffect(() => {
+    const restore = () => setView(readView(new URLSearchParams(window.location.search)));
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [page, setPage] = useState<InboxConversationPageDto | null>(null);
   const [publications, setPublications] = useState<InboxPublicationsPageDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +126,7 @@ export function InboxList({ brandId }: { brandId: string }) {
       setError(null);
       try {
         const result = await api<InboxConversationPageDto>(
-          `${base}?filter=${filter}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+          `${base}?filter=${filter}${platform ? `&platform=${platform}` : ""}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
           { cache: "no-store" },
         );
         if (current === epoch.current)
@@ -107,7 +140,7 @@ export function InboxList({ brandId }: { brandId: string }) {
         if (current === epoch.current) setBusy(false);
       }
     },
-    [base, filter, t, te],
+    [base, filter, platform, t, te],
   );
   useEffect(() => {
     setPage(null);
@@ -142,7 +175,7 @@ export function InboxList({ brandId }: { brandId: string }) {
     try {
       const conversation = await api<{ id: string }>(`${base}/collect`, write({ publicationId }));
       if (current === epoch.current)
-        router.push(`/${locale}/brands/${brandId}/inbox/${conversation.id}`);
+        router.push(`/${locale}/brands/${brandId}/inbox/${conversation.id}${viewSuffix(view)}`);
     } catch (cause) {
       if (current === epoch.current) setError(errorMessage(cause, t("collectError"), te));
     } finally {
@@ -157,6 +190,113 @@ export function InboxList({ brandId }: { brandId: string }) {
       >
         {t("backBrand")}
       </Link>
+      <div className="space-y-2">
+        <Segmented
+          className="flex-wrap"
+          label={t("discussionView")}
+          value={filter}
+          onChange={(value) => changeView({ ...view, filter: value as InboxView["filter"] })}
+          options={INBOX_FILTERS.map((value) => ({
+            value,
+            label:
+              value === "pending"
+                ? t("pendingTab")
+                : value === "unread"
+                  ? t("unread")
+                  : t(`filter.${value}`),
+          }))}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Select
+            aria-label={t("platform")}
+            className="min-h-11 max-w-full"
+            value={platform ?? ""}
+            onChange={(event) =>
+              changeView({
+                filter,
+                platform: INBOX_PLATFORMS.find((value) => value === event.target.value),
+              })
+            }
+          >
+            <option value="">{t("allPlatforms")}</option>
+            <option value="instagram_native">Instagram</option>
+            <option value="telegram">Telegram</option>
+          </Select>
+          <Button
+            className="min-h-11"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void load()}
+          >
+            {t("refreshList")}
+          </Button>
+        </div>
+        <p className="text-xs text-fg-secondary">
+          {t(filter === "pending" ? "pendingHint" : "windowHint")}
+        </p>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      {!page && busy ? (
+        <Skeleton className="h-28" />
+      ) : page?.rows.length === 0 ? (
+        <Card>
+          <EmptyState
+            title={t(filter === "pending" ? "pendingEmpty" : "empty")}
+            action={
+              filter !== "open" || platform ? (
+                <Button variant="secondary" onClick={() => changeView({ filter: "open" })}>
+                  {t("clearFilters")}
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
+      ) : page ? (
+        <Card padded={false}>
+          <ul className="divide-y divide-border">
+            {page?.rows.map((row) => (
+              <li key={row.id}>
+                <Link
+                  href={`/${locale}/brands/${brandId}/inbox/${row.id}${viewSuffix(view, filter === "pending" && row.platform === "instagram_native")}`}
+                  className="flex min-h-16 flex-wrap items-start justify-between gap-3 px-4 py-4 hover:bg-bg-sunken"
+                >
+                  <span className="min-w-0 basis-44 grow">
+                    <span className="block break-words font-medium text-fg">{row.title}</span>
+                    <span className="text-xs text-fg-secondary">
+                      {row.platform === "instagram_native" ? "Instagram" : "Telegram"} ·{" "}
+                      {new Intl.DateTimeFormat(locale, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }).format(new Date(row.lastActivityAt))}
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap gap-2">
+                    {row.pending && <StatusBadge status="review">{t("pendingBadge")}</StatusBadge>}
+                    {row.unread && <StatusBadge status="review">{t("unread")}</StatusBadge>}
+                    <StatusBadge status={row.resolved ? "published" : "draft"}>
+                      {t(row.resolved ? "resolved" : "open")}
+                    </StatusBadge>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+      {page?.nextCursor && (
+        <Button
+          className="min-h-11"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => void load(page.nextCursor ?? undefined)}
+        >
+          {t("loadMore")}
+        </Button>
+      )}
       <p className="max-w-3xl text-sm text-fg-secondary">{t("scope")}</p>
       <p className="text-sm text-fg-secondary">
         {t("connectHint")}{" "}
@@ -170,74 +310,6 @@ export function InboxList({ brandId }: { brandId: string }) {
       <div>
         <InstagramAccess brandId={brandId} hint="instagramHint" />
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          value={filter}
-          onChange={(value) => setFilter(value as typeof filter)}
-          options={INBOX_FILTERS.map((value) => ({ value, label: t(`filter.${value}`) }))}
-        />
-        <Button
-          className="min-h-11"
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void load()}
-        >
-          {t("refreshList")}
-        </Button>
-      </div>
-      <p className="text-xs text-fg-tertiary">{t("windowHint")}</p>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
-      {!page && busy ? (
-        <Skeleton className="h-28" />
-      ) : page?.rows.length === 0 ? (
-        <Card>
-          <EmptyState title={t("empty")} />
-        </Card>
-      ) : (
-        <Card padded={false}>
-          <ul className="divide-y divide-border">
-            {page?.rows.map((row) => (
-              <li key={row.id}>
-                <Link
-                  href={`/${locale}/brands/${brandId}/inbox/${row.id}`}
-                  className="flex min-h-16 flex-wrap items-start justify-between gap-3 px-4 py-4 hover:bg-bg-sunken"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words font-medium text-fg">{row.title}</span>
-                    <span className="text-xs text-fg-secondary">
-                      {row.platform === "instagram_native" ? "Instagram" : "Telegram"} ·{" "}
-                      {new Intl.DateTimeFormat(locale, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      }).format(new Date(row.lastActivityAt))}
-                    </span>
-                  </span>
-                  <span className="flex flex-wrap gap-2">
-                    {row.unread && <StatusBadge status="review">{t("unread")}</StatusBadge>}
-                    <StatusBadge status={row.resolved ? "published" : "draft"}>
-                      {t(row.resolved ? "resolved" : "open")}
-                    </StatusBadge>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {page?.nextCursor && (
-        <Button
-          className="min-h-11"
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void load(page.nextCursor ?? undefined)}
-        >
-          {t("loadMore")}
-        </Button>
-      )}
       <form
         id="inbox-discovery"
         className="space-y-3"
@@ -315,6 +387,13 @@ export function InboxConversation({
   const locale = useLocale();
   const base = `/api/brands/${brandId}/inbox`;
   const path = `${base}/${conversationId}`;
+  const params = useSearchParams();
+  const view = readView(params);
+  const pendingOnly = params.get("view") === "pending";
+  const detailPath = pendingOnly ? `${path}?view=pending` : path;
+  const [settledStatus, setSettledStatus] = useState<
+    "confirmed_sent" | "confirmed_not_sent" | null
+  >(null);
   const [detail, setDetail] = useState<InboxDetailDto | null>(null);
   const [selected, setSelected] = useState<InboxMessageDto | null>(null);
   const [body, setBody] = useState("");
@@ -349,9 +428,15 @@ export function InboxConversation({
       const current = ++epoch.current;
       setError(null);
       try {
-        const result = await api<InboxDetailDto>(path, { cache: "no-store" });
+        const result = await api<InboxDetailDto>(detailPath, { cache: "no-store" });
         if (current !== epoch.current) return;
-        if (receipt) {
+        if (
+          pendingOnly &&
+          receipt &&
+          (receipt.status === "confirmed_sent" || receipt.status === "confirmed_not_sent")
+        ) {
+          setSettledStatus(receipt.status);
+        } else if (receipt) {
           // Reload in place only if this page includes the new receipt. A write
           // on an older page must not jump to the beginning and hide the result.
           const latest = result.messages.rows.find(
@@ -366,9 +451,11 @@ export function InboxConversation({
         if (current === epoch.current) setBusy(false);
       }
     },
-    [path, t, te],
+    [detailPath, pendingOnly, t, te],
   );
   useEffect(() => {
+    setDetail(null);
+    setSettledStatus(null);
     void load();
     return () => {
       ++epoch.current;
@@ -409,7 +496,7 @@ export function InboxConversation({
     setError(null);
     try {
       const result = await api<InboxMessagesPageDto>(
-        `${path}/messages?cursor=${encodeURIComponent(detail.messages.nextCursor)}`,
+        `${path}/messages?${pendingOnly ? "view=pending&" : ""}cursor=${encodeURIComponent(detail.messages.nextCursor)}`,
       );
       setDetail((old) =>
         old
@@ -522,13 +609,14 @@ export function InboxConversation({
   const access = detail?.instagram && {
     ...detail.instagram,
     canAct:
+      !pendingOnly &&
       detail.instagram.canAct &&
       detail.publicationAvailable &&
       detail.instagram.enabled &&
       detail.instagram.editor &&
       !!detail.instagram.senderLabel,
   };
-  const back = `/${locale}/brands/${brandId}/inbox`;
+  const back = `/${locale}/brands/${brandId}/inbox${viewSuffix(view)}`;
   return (
     <div className="space-y-5 [&_button]:min-h-11">
       <Link
@@ -544,9 +632,11 @@ export function InboxConversation({
         {t("backInbox")}
       </Link>
       <p className="max-w-3xl break-words text-sm text-fg-secondary">
-        {instagram && access?.canAct
-          ? t("instagramActive", { sender: `@${access.senderLabel}` })
-          : t(instagram ? "instagramReadOnly" : "scope")}
+        {pendingOnly
+          ? t("pendingComments")
+          : instagram && access?.canAct
+            ? t("instagramActive", { sender: `@${access.senderLabel}` })
+            : t(instagram ? "instagramReadOnly" : "scope")}
       </p>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -583,12 +673,33 @@ export function InboxConversation({
               {t(detail.conversation.resolved ? "resolved" : "open")}
             </StatusBadge>
           </div>
-          {instagram && !detail.canCollect && detail.publicationAvailable && (
+          {pendingOnly && (
+            <Link
+              className="inline-flex min-h-11 items-center text-sm text-accent underline"
+              href={`/${locale}/brands/${brandId}/inbox/${conversationId}${viewSuffix(view)}`}
+            >
+              {t("allComments")}
+            </Link>
+          )}
+          {settledStatus && (
+            <p role="status" className="text-sm">
+              {t(`instagramStatus.${settledStatus}`)}
+            </p>
+          )}
+          {!instagram && detail.blockedReply && (
+            <a
+              className="inline-flex min-h-11 items-center text-sm text-accent underline"
+              href="#reply-receipts"
+            >
+              {t("pendingTelegram")}
+            </a>
+          )}
+          {instagram && !pendingOnly && !detail.canCollect && detail.publicationAvailable && (
             <div>
               <InstagramAccess brandId={brandId} hint="instagramSetup" />
             </div>
           )}
-          {instagram && detail.canCollect && access?.editor && !access.enabled && (
+          {instagram && !pendingOnly && detail.canCollect && access?.editor && !access.enabled && (
             <p className="text-sm text-fg-secondary">{te("inbox_instagram_disabled")}</p>
           )}
           {isLinkableUrl(detail.conversation.postUrl) && (
@@ -621,56 +732,58 @@ export function InboxConversation({
               {t("publicationUnavailable")}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={busy || !detail.canCollect}
-              onClick={() =>
-                void action(
-                  `${base}/collect`,
-                  { publicationId: detail.conversation.publicationId },
-                  t("collectError"),
-                )
-              }
-            >
-              {t(instagram ? "collectComments" : "collectLatest")}
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={busy || !detail.conversation.unread}
-              onClick={() =>
-                void action(
-                  `${path}/state`,
-                  {
-                    action: "read",
-                    expectedActivityRevision: detail.conversation.activityRevision,
-                  },
-                  t("loadError"),
-                )
-              }
-            >
-              {t(instagram ? "markCommentsRead" : "markRead")}
-            </Button>
-            <Button
-              className="min-h-11"
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void action(
-                  `${path}/state`,
-                  {
-                    action: detail.conversation.resolved ? "reopen" : "resolve",
-                    expectedActivityRevision: detail.conversation.activityRevision,
-                  },
-                  t("loadError"),
-                )
-              }
-            >
-              {t(detail.conversation.resolved ? "reopen" : "resolve")}
-            </Button>
-          </div>
+          {!pendingOnly && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                className="min-h-11"
+                variant="secondary"
+                disabled={busy || !detail.canCollect}
+                onClick={() =>
+                  void action(
+                    `${base}/collect`,
+                    { publicationId: detail.conversation.publicationId },
+                    t("collectError"),
+                  )
+                }
+              >
+                {t(instagram ? "collectComments" : "collectLatest")}
+              </Button>
+              <Button
+                className="min-h-11"
+                variant="secondary"
+                disabled={busy || !detail.conversation.unread}
+                onClick={() =>
+                  void action(
+                    `${path}/state`,
+                    {
+                      action: "read",
+                      expectedActivityRevision: detail.conversation.activityRevision,
+                    },
+                    t("loadError"),
+                  )
+                }
+              >
+                {t(instagram ? "markCommentsRead" : "markRead")}
+              </Button>
+              <Button
+                className="min-h-11"
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  void action(
+                    `${path}/state`,
+                    {
+                      action: detail.conversation.resolved ? "reopen" : "resolve",
+                      expectedActivityRevision: detail.conversation.activityRevision,
+                    },
+                    t("loadError"),
+                  )
+                }
+              >
+                {t(detail.conversation.resolved ? "reopen" : "resolve")}
+              </Button>
+            </div>
+          )}
           <section aria-label={t("messages")} className="space-y-3">
             {detail.messages.rows.length ? (
               detail.messages.rows.map((message) => (
@@ -738,7 +851,9 @@ export function InboxConversation({
               ))
             ) : (
               <Card>
-                <EmptyState title={t(instagram ? "noComments" : "noMessages")} />
+                <EmptyState
+                  title={t(pendingOnly ? "pendingDone" : instagram ? "noComments" : "noMessages")}
+                />
               </Card>
             )}
           </section>
@@ -766,7 +881,7 @@ export function InboxConversation({
               {t("moreMessages")}
             </Button>
           )}
-          {detail.conversation.hasOlder && (
+          {!pendingOnly && detail.conversation.hasOlder && (
             <Button
               className="min-h-11"
               variant="secondary"
@@ -845,7 +960,12 @@ export function InboxConversation({
                   {t("reviewSend")}
                 </Button>
               </Card>
-              <section className="space-y-3" aria-label={t("receipts")}>
+              <section
+                id="reply-receipts"
+                tabIndex={-1}
+                className="scroll-mt-24 space-y-3"
+                aria-label={t("receipts")}
+              >
                 <h3 className="font-semibold">{t("receipts")}</h3>
                 {detail.replies.map((reply) => (
                   <Card key={reply.id} className="space-y-2">
