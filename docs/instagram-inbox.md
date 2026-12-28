@@ -29,8 +29,8 @@ This setting is off on upgrade and resets on reconnect or disconnect.
 Choose **Disable replies and moderation** to prevent new actions. A request
 already approved for dispatch may still complete.
 
-A workspace manager, member or editor with access to the brand can take
-these actions. Authors can read and triage. If you collected comments
+Owners, admins, members and editors with brand access can take these
+actions. Authors can read and triage. If you collected comments
 before upgrading, collect them again to refresh their visibility.
 
 1. Choose **Reply** under a visible comment. Write up to 1,000 characters.
@@ -50,6 +50,8 @@ are public. Pubrick requires a top-level comment with complete text and
 known visibility. You must show a hidden comment before replying. Pubrick
 checks the live media ID, text and visibility before dispatch. If the
 comment or account changed, collect again and review the current version.
+
+![Mobile confirmation showing the sending account, original question and public Instagram reply](examples/instagram-carousel/instagram-reply.png)
 
 ### If the outcome is unclear
 
@@ -88,13 +90,15 @@ settling a moderation attempt.
 ## Data and limits
 
 Pubrick keeps readable text, a timestamp, the username when available and
-the provider identifiers in the workspace. Workspace exports include these records and the action history with
-reviewed text, sender, actor, outcomes and available reply IDs. Long comments are shortened and flagged. Continuation cursors are
-encrypted and excluded from exports. Provider pagination URLs are discarded.
+the provider identifiers in the workspace. Workspace exports include these
+records and the action history with reviewed text, sender, actor, outcomes
+and available reply IDs. Long comments are shortened and flagged. Continuation
+cursors are encrypted and excluded from exports. Provider pagination URLs
+are discarded.
 
 This is a manual snapshot. Pubrick does not import nested replies or direct
-messages, delete comments, synchronize in the background or reconcile deletions. Saved text can outlast the original comment. The comment
-count in Insights is a separate measurement.
+messages, delete comments, synchronize in the background or reconcile deletions.
+Saved text can outlast the original comment. The comment count in Insights is a separate measurement.
 
 ## Verification
 
