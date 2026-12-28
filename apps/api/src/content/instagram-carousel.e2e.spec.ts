@@ -75,6 +75,113 @@ describe.skipIf(!url)("Instagram carousel manual working copy", () => {
     if (!asset) throw new Error("Missing fixture asset");
     return asset.id;
   }
+  it("creates an editable series once and preserves the source and independent decisions", async () => {
+    const { client, orgId, brandId, itemId } = await studio();
+    const base = `/api/content/${itemId}`;
+    const path = `${base}/visual-series`;
+    const image = await photo(orgId, brandId);
+    const input = {
+      formats: ["carousel", "reel", "stories", "linkedin"],
+      expectedBodyRevision: 0,
+      documentTitle: "Inside the workshop",
+      caption: "Glazed",
+      slides: slides().map(({ text }, index) => ({ text, mediaId: index === 0 ? image : null })),
+    };
+    const before = (await client.get(base).expect(200)).body;
+    expect((await client.get(path).expect(200)).body).toMatchObject({
+      body: before.body,
+      saved: [],
+      bodyRevision: 0,
+    });
+    const results = await Promise.all([
+      client.post(path).send(input),
+      client.post(path).send(input),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await client.get(path).expect(200)).body.saved).toEqual(input.formats);
+    expect((await client.get(base).expect(200)).body).toEqual(before);
+    const carousel = (await client.get(`${base}/instagram-carousel`).expect(200)).body;
+    const pdf = (await client.get(`${base}/linkedin-document`).expect(200)).body;
+    expect(pdf).toMatchObject({
+      reviewed: false,
+      pageUrn: null,
+      caption: "Glazed",
+      slides: input.slides,
+      documentTitle: input.documentTitle,
+    });
+    expect(carousel).toMatchObject({ revision: 1, slides: input.slides });
+    expect(carousel.slides[0].id).not.toBe(pdf.slides[0].id);
+    for (const format of ["reel", "stories"]) {
+      const storyboard = (await client.get(`${base}/instagram-studio/${format}`).expect(200)).body;
+      expect(storyboard).toMatchObject({
+        revision: 1,
+        shots: input.slides.map((s) => ({ ...s, durationSeconds: 3, direction: "" })),
+      });
+    }
+    await client
+      .put(`${base}/instagram-carousel`)
+      .send({ expectedRevision: 1, caption: "My edits", slides: slides() })
+      .expect(200);
+    expect((await client.get(`${base}/linkedin-document`)).body).toEqual(pdf);
+  });
+  it("rolls back a mixed selection when a later format exists and rejects stale or out-of-scope sources", async () => {
+    const { client, itemId } = await studio();
+    const foreign = await studio();
+    const base = `/api/content/${itemId}`;
+    const path = `${base}/visual-series`;
+    const input = {
+      formats: ["carousel", "reel"],
+      expectedBodyRevision: 0,
+      caption: "Glazed",
+      slides: slides().map(({ text, mediaId }) => ({ text, mediaId })),
+    };
+    await foreign.client.get(path).expect(404);
+    await foreign.client.post(path).send(input).expect(404);
+    await client
+      .post(path)
+      .send({ ...input, formats: ["stories", "stories"] })
+      .expect(400);
+    await client
+      .post(path)
+      .send({ ...input, formats: ["linkedin"] })
+      .expect(400);
+    await client
+      .post(path)
+      .send({ ...input, slides: [input.slides[0], { text: "a".repeat(121), mediaId: null }] })
+      .expect(400);
+    await client
+      .post(path)
+      .send({ ...input, expectedBodyRevision: 1 })
+      .expect(409);
+    const otherPhoto = await photo(foreign.orgId, foreign.brandId);
+    await client
+      .post(path)
+      .send({
+        ...input,
+        formats: ["stories"],
+        slides: input.slides.map((s) => ({ ...s, mediaId: otherPhoto })),
+      })
+      .expect(404);
+    await client
+      .post(path)
+      .send({ ...input, formats: ["reel"] })
+      .expect(201);
+    await client.post(path).send(input).expect(409);
+    expect((await client.get(path)).body.saved).toEqual(["reel"]);
+    expect((await client.get(`${base}/instagram-carousel`)).text).toBe("null");
+    await client
+      .post(path)
+      .send({ ...input, formats: ["carousel"] })
+      .expect(201);
+    await db
+      .update(schema.contentItems)
+      .set({ status: "archived", archivedFromStatus: "draft" })
+      .where(eq(schema.contentItems.id, itemId));
+    await client
+      .post(path)
+      .send({ ...input, formats: ["stories"] })
+      .expect(409);
+  });
   it("queues one immutable PDF for an approved Page version without re-sending Instagram", async () => {
     const { client, orgId, brandId, itemId } = await studio();
     const path = `/api/content/${itemId}/linkedin-document`;
