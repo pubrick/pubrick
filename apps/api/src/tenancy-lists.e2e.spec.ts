@@ -71,6 +71,8 @@ const NOT_A_TENANT_LIST: Record<string, string> = {
     "one workspace bot setup status singleton; telegram-binding.e2e.spec.ts proves an unrelated workspace sees only its disabled defaults",
   "search-credentials":
     "one org-scoped search key setting, not a collection; search-credentials.e2e.spec.ts proves another org sees only its own configuration",
+  "content/:id/visual-series":
+    "one source post with format availability. instagram-carousel.e2e.spec.ts checks cross-organization reads and creation",
   "content/:id/instagram-studio/:format":
     "one versioned storyboard per scoped post and format, with tenant and brand isolation covered by instagram-studio.e2e.spec.ts",
   "content/:id/linkedin-document":
