@@ -22,13 +22,14 @@ import { holdOrganization } from "../organization-lock";
 import { currentRequestAuthority } from "../request-authority";
 import { authorizeRequestActor } from "../request-authority-admission";
 import { tenantQuotaMode, withQuotaErrors } from "../tenant-quota";
+import { linkedinReview } from "./linkedin-review";
 import {
   LINK_COLUMNS,
   lockReviewItems,
   lockReviewLinks,
   matchesReview,
-  OPEN_ITEM_STATUSES,
   requireReviewable,
+  reviewIsOpen,
   sha256,
   type Tx,
 } from "./review-links";
@@ -54,11 +55,18 @@ function itemTokens(seriesHash: string, itemId: string, id: string) {
   );
 }
 
-async function currentWeek(orgId: string, itemId: string) {
+async function currentWeek(orgId: string, itemId: string, linkedinDocument: boolean) {
   const [link] = await db
     .select(LINK_COLUMNS)
     .from(links)
-    .where(and(eq(links.orgId, orgId), eq(links.contentItemId, itemId), isNull(links.revokedAt)));
+    .where(
+      and(
+        eq(links.orgId, orgId),
+        eq(links.contentItemId, itemId),
+        eq(links.linkedinDocument, linkedinDocument),
+        isNull(links.revokedAt),
+      ),
+    );
   if (!link?.seriesHash || !link.reviewDay) throw changed();
   return { ...link, seriesHash: link.seriesHash, reviewDay: link.reviewDay };
 }
@@ -115,10 +123,23 @@ export class ClientReviewWeekRepository {
     return { token, expiresAt: expiresAt.toISOString(), status: "pending" as const };
   }
 
-  async refresh(orgId: string, itemId: string, userId: string, signal: AbortSignal) {
-    const link = await currentWeek(orgId, itemId);
+  async refresh(
+    orgId: string,
+    itemId: string,
+    userId: string,
+    signal: AbortSignal,
+    linkedinDocument = false,
+    expectedRevision?: number,
+  ) {
+    const link = await currentWeek(orgId, itemId, linkedinDocument);
     if (link.expiresAt.getTime() <= Date.now()) throw closed();
-    const item = { itemId, day: link.reviewDay, stories: !!link.storyReview };
+    const item: WeekItem = {
+      itemId,
+      day: link.reviewDay,
+      ...(link.linkedinDocument
+        ? { linkedinDocument: true, linkedinRevision: expectedRevision }
+        : { stories: !!link.storyReview }),
+    };
     await this.write(
       orgId,
       userId,
@@ -169,16 +190,30 @@ export class ClientReviewWeekRepository {
         .reduce((sum, asset) => sum + asset.byteSize, 0);
       const save = async (tx: Tx, brandId: string) => {
         signal.throwIfAborted();
-        const ids = items.map((item) => item.itemId);
+        const ids = [...new Set(items.map((item) => item.itemId.toLowerCase()))];
         await lockReviewItems(tx, orgId, ids, brandId);
-        const current = await lockReviewLinks(tx, orgId, ids);
-        const previous = current[0];
-        if (series.replaceId ? previous?.id !== series.replaceId : !!previous) throw changed();
+        const current = await lockReviewLinks(tx, orgId, ids, "all");
+
         if (series.expiresAt.getTime() <= Date.now()) throw closed();
         for (const item of items) {
           const snapshot = await readEditorialSnapshot(tx, orgId, item.itemId);
           if (!snapshot) throw notFound("content_not_found", "Content item not found");
-          requireInstagram(snapshot, item.stories);
+          const previous = current.find(
+            (row) =>
+              row.contentItemId === snapshot.itemId &&
+              row.linkedinDocument === !!item.linkedinDocument,
+          );
+          if (series.replaceId ? previous?.id !== series.replaceId : !!previous) throw changed();
+          const document = item.linkedinDocument
+            ? await linkedinReview(tx, orgId, snapshot.itemId)
+            : null;
+          if (item.linkedinDocument) {
+            if (!document || document.revision !== item.linkedinRevision)
+              throw conflict(
+                "linkedin_document_changed",
+                "Reload and complete this LinkedIn document before sharing",
+              );
+          } else requireInstagram(snapshot, item.stories);
           if (previous) {
             if (await matchesReview(tx, snapshot, previous))
               throw conflict("client_review_invalid", "Only changed drafts need a new review");
@@ -187,9 +222,9 @@ export class ClientReviewWeekRepository {
               .set({ revokedAt: new Date() })
               .where(and(eq(links.orgId, orgId), eq(links.id, previous.id)));
           }
-          const story = prepared.get(item.itemId);
+          const story = item.stories ? prepared.get(item.itemId) : undefined;
           await story?.save(tx);
-          await requireReviewable(tx, snapshot, story?.manifest);
+          if (!document) await requireReviewable(tx, snapshot, story?.manifest);
           const id = randomUUID();
           const [token] = itemTokens(series.seriesHash, snapshot.itemId, id);
           if (!token) throw new Error("Missing review signing key");
@@ -201,7 +236,8 @@ export class ClientReviewWeekRepository {
             reviewDay: item.day,
             storyReview: story?.manifest,
             tokenHash: sha256(token),
-            snapshotHash: hashEditorialSnapshot(snapshot),
+            linkedinDocument: !!document,
+            snapshotHash: document?.hash ?? hashEditorialSnapshot(snapshot),
             expiresAt: series.expiresAt,
             createdBy: userId,
           });
@@ -227,8 +263,8 @@ export class ClientReviewWeekRepository {
     }
   }
 
-  async revoke(orgId: string, itemId: string) {
-    const target = await currentWeek(orgId, itemId);
+  async revoke(orgId: string, itemId: string, linkedinDocument = false) {
+    const target = await currentWeek(orgId, itemId, linkedinDocument);
     await managerTransaction(orgId, async (tx, brandId) => {
       const group = and(
         eq(links.orgId, orgId),
@@ -237,9 +273,9 @@ export class ClientReviewWeekRepository {
       );
       const rows = await tx.select({ id: links.contentItemId }).from(links).where(group);
       if (!rows.length) throw changed();
-      const ids = rows.map((row) => row.id);
+      const ids = [...new Set(rows.map((row) => row.id))];
       await lockReviewItems(tx, orgId, ids, brandId);
-      const current = await lockReviewLinks(tx, orgId, ids);
+      const current = await lockReviewLinks(tx, orgId, ids, "all");
       if (!current.some((link) => link.id === target.id)) throw changed();
       await tx.update(links).set({ revokedAt: new Date() }).where(group);
     });
@@ -252,7 +288,7 @@ export class ClientReviewWeekRepository {
       .select({ ...LINK_COLUMNS, tokenHash: links.tokenHash })
       .from(links)
       .where(and(eq(links.seriesHash, seriesHash), isNull(links.revokedAt)))
-      .orderBy(asc(links.reviewDay), asc(links.contentItemId));
+      .orderBy(asc(links.reviewDay), asc(links.contentItemId), asc(links.linkedinDocument));
     const first = rows[0];
     if (!first) {
       const [old] = await db
@@ -269,9 +305,7 @@ export class ClientReviewWeekRepository {
         throw closed();
       const snapshot = await readEditorialSnapshot(db, row.orgId, row.contentItemId);
       const live =
-        snapshot &&
-        OPEN_ITEM_STATUSES.has(snapshot.status) &&
-        (await matchesReview(db, snapshot, row));
+        snapshot && reviewIsOpen(snapshot.status, row) && (await matchesReview(db, snapshot, row));
       const child = live
         ? itemTokens(seriesHash, row.contentItemId, row.id).find(
             (value) => sha256(value) === row.tokenHash,
@@ -279,8 +313,9 @@ export class ClientReviewWeekRepository {
         : null;
       items.push({
         day: row.reviewDay,
+        ...(row.linkedinDocument ? { linkedinDocument: true as const } : {}),
         token: child ?? null,
-        ...(!snapshot || !OPEN_ITEM_STATUSES.has(snapshot.status) ? { closed: true } : {}),
+        ...(!snapshot || !reviewIsOpen(snapshot.status, row) ? { closed: true } : {}),
       });
     }
     return { expiresAt: first.expiresAt.toISOString(), items };

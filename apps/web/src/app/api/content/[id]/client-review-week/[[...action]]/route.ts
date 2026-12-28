@@ -24,7 +24,11 @@ async function forward(request: Request, { params }: Context, method: "POST" | "
     if (value) headers.set(name, value);
   }
   const origin = process.env.API_INTERNAL_URL ?? "http://localhost:3001";
-  const path = `/api/content/${id}/client-review-week${action ? "/refresh" : ""}`;
+  const targets = new URL(request.url).searchParams.getAll("linkedinDocument");
+  if (targets.length > 1 || targets.some((value) => value !== "true" && value !== "false"))
+    return new Response(null, { status: 400 });
+  const target = targets[0] === "true" ? "?linkedinDocument=true" : "";
+  const path = `/api/content/${id}/client-review-week${action ? "/refresh" : ""}${target}`;
   const responseHeaders = {
     "cache-control": "private, no-store",
     "content-type": "application/json",

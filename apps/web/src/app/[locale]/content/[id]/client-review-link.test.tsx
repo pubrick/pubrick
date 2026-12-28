@@ -1,3 +1,4 @@
+import { clientReviewWeekCreateSchema, clientReviewWeekRefreshSchema } from "@pubrick/shared";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@/test/render";
@@ -100,7 +101,7 @@ it("updates just the stale draft in place and explicitly revokes the whole week"
   const update = await screen.findByRole("button", { name: "Update in week" });
   expect(update).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Create a new link" })).toBeNull();
-  expect(screen.getByRole("link", { name: /Instagram week/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Review week/ })).toHaveAttribute(
     "href",
     "/en/content?week=2026-09-23",
   );
@@ -130,4 +131,53 @@ it("offers only revocation when a changed week has already expired", async () =>
   expect(await screen.findByRole("button", { name: "Revoke week link" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Update in week" })).toBeNull();
   expect(screen.getByText("Review link expired")).toBeVisible();
+});
+
+const itemId = "00000000-0000-4000-8000-000000000001";
+it("creates and revokes a separate private PDF link for the saved revision", async () => {
+  const user = userEvent.setup();
+  mockApi
+    .mockResolvedValueOnce(none)
+    .mockResolvedValue({ status: "pending", token: "pdf-week", expiresAt: "2030-10-25T10:00:00Z" });
+  render(<ClientReviewLink itemId={itemId} revision="3" canCreate linkedinDocument />);
+  await user.click(await screen.findByRole("button", { name: "Create PDF review link" }));
+  expect(mockApi).toHaveBeenCalledWith(
+    `/api/content/${itemId}/client-review-link?linkedinDocument=true`,
+    {
+      cache: "no-store",
+    },
+  );
+  expect(mockApi.mock.calls.at(-1)?.[0]).toBe(`/api/content/${itemId}/client-review-week`);
+  const body = JSON.parse(mockApi.mock.calls.at(-1)?.[1].body);
+  expect(clientReviewWeekCreateSchema.parse(body)).toEqual({ ...body, expiresInHours: 72 });
+  expect(body.items).toEqual([
+    { itemId, day: expect.any(String), linkedinDocument: true, linkedinRevision: 3 },
+  ]);
+  expect(await screen.findByTestId("client-review-link")).toHaveTextContent(
+    "/en/review/pdf-week?week=1",
+  );
+  await user.click(screen.getByRole("button", { name: "Revoke week link" }));
+  expect(mockApiVoid).toHaveBeenCalledWith(
+    `/api/content/${itemId}/client-review-week?linkedinDocument=true`,
+    { method: "DELETE" },
+  );
+});
+
+it("refreshes only the PDF revision currently shown in the editor", async () => {
+  const user = userEvent.setup();
+  mockApi.mockResolvedValueOnce({
+    ...none,
+    status: "stale",
+    reviewDay: "2027-01-04",
+    expiresAt: "2030-10-25T10:00:00Z",
+  });
+  render(<ClientReviewLink itemId={itemId} revision="4" canCreate linkedinDocument />);
+  await user.click(await screen.findByRole("button", { name: "Update in week" }));
+  expect(mockApiVoid).toHaveBeenCalledWith(
+    `/api/content/${itemId}/client-review-week/refresh?linkedinDocument=true`,
+    { method: "POST", body: '{"expectedRevision":4}' },
+  );
+  expect(
+    clientReviewWeekRefreshSchema.parse(JSON.parse(mockApiVoid.mock.calls[0]?.[1].body)),
+  ).toEqual({ expectedRevision: 4 });
 });

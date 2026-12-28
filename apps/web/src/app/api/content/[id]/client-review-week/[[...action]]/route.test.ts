@@ -30,9 +30,22 @@ it("routes creation, refresh and revocation without caching capabilities or forw
   await POST(request, ctx(["refresh"]));
   await DELETE(new Request("https://studio.example", { method: "DELETE" }), ctx());
   const base = `http://localhost:3001/api/content/${id}/client-review-week`;
+  await DELETE(
+    new Request("https://studio.example?linkedinDocument=true", { method: "DELETE" }),
+    ctx(),
+  );
+  expect(
+    (
+      await DELETE(
+        new Request("https://studio.example?linkedinDocument=invalid", { method: "DELETE" }),
+        ctx(),
+      )
+    ).status,
+  ).toBe(400);
   expect(fetcher.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
     [base, "POST"],
     [`${base}/refresh`, "POST"],
     [base, "DELETE"],
+    [`${base}?linkedinDocument=true`, "DELETE"],
   ]);
 });

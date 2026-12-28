@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   HttpCode,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -85,6 +86,25 @@ export class GuestClientReviewController {
   ) {
     await limitGuest(token, request, true);
     return this.reviews.verdict(token, body);
+  }
+
+  @Get("linkedin/:position")
+  @Header("Cache-Control", "private, no-store")
+  @Header("Referrer-Policy", "no-referrer")
+  @Header("X-Robots-Tag", "noindex, nofollow")
+  @Header("X-Content-Type-Options", "nosniff")
+  async linkedinImage(
+    @Param("token") token: string,
+    @Param("position") position: string,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    limitGuest(token, request);
+    if (!/^[0-9]$/.test(position)) throw new NotFoundException();
+    const bytes = await this.reviews.linkedinImage(token, Number(position));
+    response.setHeader("Content-Type", "image/jpeg");
+    response.setHeader("Content-Disposition", "inline");
+    response.send(bytes);
   }
 
   @Get("cover")

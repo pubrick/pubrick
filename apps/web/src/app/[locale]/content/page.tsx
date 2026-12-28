@@ -131,6 +131,8 @@ type Adaptation = {
 };
 
 type ContentItem = {
+  linkedinReviewDocument?: WeekItem["linkedinReviewDocument"];
+  linkedinReviewDay?: string | null;
   hasSavedStories?: boolean;
   reviewStories?: boolean;
   reviewDay?: string | null;
@@ -598,11 +600,14 @@ export default function ContentQueuePage() {
         },
       ];
     });
-    return deliveries.length
+    return deliveries.length || item.linkedinReviewDocument
       ? [
           {
             id: item.id,
             title: contentDisplayTitle(item.title, item.titlePreview) ?? t("untitled"),
+            brandId: item.brandId,
+            linkedinReviewDocument: item.linkedinReviewDocument,
+            linkedinReviewDay: item.linkedinReviewDay,
             reviewDay: item.reviewDay,
             hasSavedStories: item.hasSavedStories,
             deliveries,
@@ -610,7 +615,9 @@ export default function ContentQueuePage() {
         ]
       : [];
   });
-  const instagramIds = new Set(weekItems.map((item) => item.id));
+  const instagramIds = new Set(
+    weekItems.filter((item) => item.deliveries.length).map((item) => item.id),
+  );
   const allPublishable = (item: ContentItem) =>
     item.adaptations.every((adaptation) =>
       isPublishablePlatform(destinations.get(adaptation.channelId)?.platform ?? ""),
@@ -1297,16 +1304,24 @@ export default function ContentQueuePage() {
           <InstagramWeek
             key={organization?.id}
             items={weekItems}
+            canManage={canManageWeek}
             selectedIds={canManageWeek ? batchIds : []}
             onCreated={(planned) => {
               // The queue poll intentionally skips settled pages loaded via Load more.
               laterPagesRef.current = laterPagesRef.current.map((page) => ({
                 ...page,
                 rows: page.rows.map((row) => {
-                  const post = planned.find((item) => item.itemId === row.id);
-                  return post
-                    ? { ...row, reviewDay: post.day, reviewStories: !!post.stories }
-                    : row;
+                  const post = planned.find(
+                    (item) => item.itemId === row.id && !item.linkedinDocument,
+                  );
+                  const document = planned.find(
+                    (item) => item.itemId === row.id && item.linkedinDocument,
+                  );
+                  return {
+                    ...row,
+                    ...(post && { reviewDay: post.day, reviewStories: !!post.stories }),
+                    ...(document && { linkedinReviewDay: document.day }),
+                  };
                 }),
               }));
               setLaterPages(laterPagesRef.current);

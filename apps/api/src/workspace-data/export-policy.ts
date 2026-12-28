@@ -432,6 +432,7 @@ export const WORKSPACE_EXPORT_TABLES = [
       "id",
       "orgId",
       "contentItemId",
+      "linkedinDocument",
       "snapshotHash",
       "expiresAt",
       "revokedAt",

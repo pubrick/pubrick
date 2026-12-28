@@ -100,6 +100,184 @@ describe.skipIf(!url)("client approval links", () => {
     };
   }
 
+  it("scopes PDF media, approval and rotation to one Page and revision, independently of Instagram", async () => {
+    const { db } = await import("../db");
+    const { requireLinkedinClientApproval } = await import("./linkedin-review");
+    const owner = await orgAgent();
+    const guest = request(app.getHttpServer());
+    const { route, friday, monday, brandId } = await instagramWeek(owner);
+    const { itemId } = friday;
+    const base = `/api/content/${itemId}`;
+    const pdf = `${base}/linkedin-document`;
+    const status = `${base}/client-review-link`;
+    const query = "?linkedinDocument=true";
+    const [item] = await db
+      .select({ orgId: schema.contentItems.orgId })
+      .from(schema.contentItems)
+      .where(eq(schema.contentItems.id, itemId));
+    if (!item) throw new Error("Missing source");
+    const { orgId } = item;
+    const pageUrn = "urn:li:organization:42";
+    const [page] = await db
+      .insert(schema.channels)
+      .values({
+        orgId,
+        brandId,
+        platform: "linkedin",
+        name: "Internal only",
+        connectionTarget: pageUrn,
+        connectionAccount: "Workshop",
+        connectionExpiresAt: new Date(Date.now() + 3600000),
+        credentialsEncrypted: "private",
+      })
+      .returning();
+    if (!page) throw new Error("Missing page");
+    const photo = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: "blue" },
+    })
+      .jpeg()
+      .toBuffer();
+    const upload = await owner
+      .post(`/api/media?brandId=${brandId}`)
+      .attach("file", photo, "studio.jpg")
+      .expect(201);
+    const copy = {
+      caption: "Making cups",
+      documentTitle: "Workshop tour",
+      pageUrn,
+      slides: [
+        { id: randomUUID(), text: "Day one", mediaId: upload.body.id },
+        { id: randomUUID(), text: "Day two", mediaId: null },
+      ],
+    };
+    await owner
+      .put(pdf)
+      .send({ ...copy, expectedRevision: 0 })
+      .expect(200);
+    const document = { ...friday, linkedinDocument: true, linkedinRevision: 1 };
+    await owner
+      .post(route)
+      .send({ items: [{ ...document, linkedinRevision: 2 }] })
+      .expect(409);
+    const original = await owner.post(status).send({}).expect(201);
+    const created = await owner
+      .post(route)
+      .send({ items: [document, monday] })
+      .expect(201);
+    const week = `/api/client-review/${created.body.token}/week`;
+    const [sibling, child] = (await guest.get(week).expect(200)).body.items;
+    expect(child.linkedinDocument).toBe(true);
+    const url = `/api/client-review/${child.token}`;
+    const preview = await guest.get(url).expect(200);
+    expect(preview.body.preview).toEqual({
+      title: copy.documentTitle,
+      body: copy.caption,
+      channels: [],
+      images: [],
+      videoUrl: null,
+      coverUrl: null,
+      linkedinDocument: {
+        revision: 1,
+        pageName: "Workshop",
+        pageId: "42",
+        slides: [
+          { text: "Day one", hasImage: true },
+          { text: "Day two", hasImage: false },
+        ],
+      },
+    });
+    for (const secret of [upload.body.id, itemId, "Internal only", "private", friday.day])
+      expect(preview.text).not.toContain(secret);
+    const picture = await guest.get(`${url}/linkedin/0`).expect(200);
+    expect(picture.headers["cache-control"]).toContain("no-store");
+    expect(picture.headers["content-type"]).toContain("image/jpeg");
+    expect(await sharp(picture.body).metadata()).toMatchObject({ width: 1080, height: 1350 });
+    await guest.get(`${url}/linkedin/1`).expect(200);
+    await guest.get(`${url}/linkedin/2`).expect(404);
+    await guest.get(`${url}/cover`).expect(410);
+    await guest.get(`/api/client-review/${original.body.token}/linkedin/0`).expect(410);
+    const gate = () => db.transaction((tx) => requireLinkedinClientApproval(tx, orgId, itemId));
+    await expect(gate()).rejects.toMatchObject({ status: 409 });
+    await guest.post(`${url}/verdict`).send({ verdict: "approved" }).expect(200);
+    await gate();
+    expect((await owner.get(status + query).expect(200)).body.status).toBe("approved");
+    expect((await owner.get(status).expect(200)).body.status).toBe("pending");
+    expect((await owner.get(pdf).expect(200)).body.reviewed).toBe(false);
+    await owner.post(`${base}/approve`).send({}).expect(409);
+    await owner
+      .put(pdf)
+      .send({ ...copy, expectedRevision: 1 })
+      .expect(200);
+    await expect(gate()).rejects.toMatchObject({ status: 409 });
+    await guest.get(`${url}/linkedin/0`).expect(410);
+    await owner.post(`${route}/refresh${query}`).send({ expectedRevision: 1 }).expect(409);
+    await owner.post(`${route}/refresh${query}`).send({ expectedRevision: 2 }).expect(204);
+    const refreshed = (await guest.get(week).expect(200)).body.items;
+    expect(refreshed[0]).toEqual(sibling);
+    const updated = `/api/client-review/${refreshed[1].token}`;
+    expect((await guest.get(updated).expect(200)).body.preview.linkedinDocument.revision).toBe(2);
+    await db
+      .update(schema.channels)
+      .set({ connectionAccount: "Different name" })
+      .where(eq(schema.channels.id, page.id));
+    await guest.post(`${updated}/verdict`).send({ verdict: "approved" }).expect(410);
+    expect((await owner.get(status + query).expect(200)).body.status).toBe("stale");
+    await owner.delete(route + query).expect(204);
+    await guest.get(week).expect(410);
+    await guest.get(`/api/client-review/${original.body.token}`).expect(200);
+    await gate();
+  });
+
+  it("keeps decisions separate in a mixed week even after the source leaves the queue", async () => {
+    const owner = await orgAgent();
+    const guest = request(app.getHttpServer());
+    const { route, friday, monday } = await instagramWeek(owner);
+    const base = `/api/content/${friday.itemId}`;
+    const pdf = `${base}/linkedin-document`;
+    const copy = {
+      caption: "Behind the scenes",
+      documentTitle: "Workshop",
+      pageUrn: null,
+      slides: ["First", "Second"].map((text) => ({ id: randomUUID(), text, mediaId: null })),
+    };
+    await owner
+      .put(pdf)
+      .send({ ...copy, expectedRevision: 0 })
+      .expect(200);
+    const document = { ...friday, day: monday.day, linkedinDocument: true, linkedinRevision: 1 };
+    const created = await owner
+      .post(route)
+      .send({ items: [friday, document] })
+      .expect(201);
+    const rows = (await owner.get("/api/content").expect(200)).body;
+    const listed = rows.find((item: { id: string }) => item.id === friday.itemId);
+    expect(listed).toMatchObject({
+      reviewDay: friday.day,
+      linkedinReviewDay: monday.day,
+      linkedinReviewDocument: { revision: 1, title: copy.documentTitle, pageName: null },
+    });
+    const week = `/api/client-review/${created.body.token}/week`;
+    const [child, original] = (await guest.get(week).expect(200)).body.items;
+    const originalUrl = `/api/client-review/${original.token}`;
+    const childUrl = `/api/client-review/${child.token}`;
+    await guest.post(`${originalUrl}/verdict`).send({ verdict: "approved" }).expect(200);
+    await owner.post(`${base}/approve`).send({}).expect(200);
+    await guest.get(originalUrl).expect(410);
+    await guest.get(childUrl).expect(200);
+    await guest
+      .post(`${childUrl}/verdict`)
+      .send({ verdict: "changes_requested", comment: "Page 1" })
+      .expect(200);
+    const status = `${base}/client-review-link`;
+    expect((await owner.get(status).expect(200)).body.status).toBe("approved");
+    expect((await owner.get(`${status}?linkedinDocument=true`).expect(200)).body.status).toBe(
+      "changes_requested",
+    );
+    await owner.delete(`${route}?linkedinDocument=true`).expect(204);
+    await guest.get(week).expect(410);
+    await guest.get(childUrl).expect(410);
+  });
+
   it("uses a separate capability per day, rotates just the changed draft, and revokes the whole week", async () => {
     const owner = await orgAgent();
     const { items, route, monday, friday } = await instagramWeek(owner);

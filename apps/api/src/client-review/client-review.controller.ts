@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Res,
   UseGuards,
 } from "@nestjs/common";
@@ -15,8 +16,10 @@ import {
   type ClientReviewWeekCreate,
   clientReviewCreateSchema,
   clientReviewWeekCreateSchema,
+  clientReviewWeekRefreshSchema,
 } from "@pubrick/shared";
 import type { Response } from "express";
+import { z } from "zod";
 import { ActiveOrgGuard } from "../org/active-org.guard";
 import { BrandScope } from "../org/brand-scope.decorator";
 import { OrgId } from "../org/org-id.decorator";
@@ -24,6 +27,9 @@ import { UserId } from "../org/user-id.decorator";
 import { ZodValidationPipe } from "../validation.pipe";
 import { ClientReviewRepository } from "./client-review.repository";
 import { ClientReviewWeekRepository } from "./client-review-week.repository";
+
+const reviewTarget = new ZodValidationPipe(z.enum(["true", "false"]).optional());
+const refreshReview = new ZodValidationPipe(clientReviewWeekRefreshSchema.optional());
 
 async function withDisconnect<T>(res: Response, run: (signal: AbortSignal) => Promise<T>) {
   const abort = new AbortController();
@@ -67,15 +73,23 @@ export class ClientReviewController {
     @UserId() userId: string,
     @Param("id", ParseUUIDPipe) itemId: string,
     @Res({ passthrough: true }) res: Response,
+    @Query("linkedinDocument", reviewTarget) target?: string,
+    @Body(refreshReview) input?: { expectedRevision?: number },
   ) {
-    return withDisconnect(res, (signal) => this.weeks.refresh(orgId, itemId, userId, signal));
+    return withDisconnect(res, (signal) =>
+      this.weeks.refresh(orgId, itemId, userId, signal, target === "true", input?.expectedRevision),
+    );
   }
 
   @Delete(":id/client-review-week")
   @HttpCode(204)
   @BrandScope({ kind: "resource", resource: "content", roles: "manager" })
-  revokeWeek(@OrgId() orgId: string, @Param("id", ParseUUIDPipe) itemId: string) {
-    return this.weeks.revoke(orgId, itemId);
+  revokeWeek(
+    @OrgId() orgId: string,
+    @Param("id", ParseUUIDPipe) itemId: string,
+    @Query("linkedinDocument", reviewTarget) target?: string,
+  ) {
+    return this.weeks.revoke(orgId, itemId, target === "true");
   }
 
   @Post(":id/client-review-link")
@@ -89,8 +103,12 @@ export class ClientReviewController {
   }
 
   @Get(":id/client-review-link")
-  status(@OrgId() orgId: string, @Param("id", ParseUUIDPipe) itemId: string) {
-    return this.reviews.status(orgId, itemId);
+  status(
+    @OrgId() orgId: string,
+    @Param("id", ParseUUIDPipe) itemId: string,
+    @Query("linkedinDocument", reviewTarget) target?: string,
+  ) {
+    return this.reviews.status(orgId, itemId, target === "true");
   }
 
   @Delete(":id/client-review-link")

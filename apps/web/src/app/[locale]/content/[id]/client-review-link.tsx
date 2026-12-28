@@ -5,6 +5,7 @@ import {
   isOrganizationManager,
   type ClientReviewStatus as LinkStatus,
 } from "@pubrick/shared";
+import { DateTime } from "luxon";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
@@ -29,11 +30,13 @@ export function ClientReviewLink({
   revision,
   canCreate,
   editsPending = false,
+  linkedinDocument = false,
 }: {
   itemId: string;
   revision: string;
   canCreate: boolean;
   editsPending?: boolean;
+  linkedinDocument?: boolean;
 }) {
   const t = useTranslations("ClientReviewLink");
   const tw = useTranslations("InstagramWeek");
@@ -50,7 +53,8 @@ export function ClientReviewLink({
   const [busy, setBusy] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
-  const endpoint = `/api/content/${itemId}/client-review-link`;
+  const query = linkedinDocument ? "?linkedinDocument=true" : "";
+  const endpoint = `/api/content/${itemId}/client-review-link${query}`;
 
   const weekEndpoint = `/api/content/${itemId}/client-review-week`;
   const inWeek = Boolean(status?.reviewDay && status.status !== "revoked");
@@ -81,17 +85,29 @@ export function ClientReviewLink({
     setError(null);
     setLink(null);
     try {
-      const created = await api<CreatedLink>(endpoint, {
+      const day = DateTime.local().toISODate();
+      const created = await api<CreatedLink>(linkedinDocument ? weekEndpoint : endpoint, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(
+          linkedinDocument
+            ? {
+                items: [
+                  { itemId, day, linkedinDocument: true, linkedinRevision: Number(revision) },
+                ],
+              }
+            : {},
+        ),
       });
       setStatus({
         status: "pending",
+        ...(linkedinDocument && day ? { reviewDay: day } : {}),
         expiresAt: created.expiresAt,
         reviewedAt: null,
         comment: null,
       });
-      setLink(`${window.location.origin}/${locale}/review/${encodeURIComponent(created.token)}`);
+      setLink(
+        `${window.location.origin}/${locale}/review/${encodeURIComponent(created.token)}${linkedinDocument ? "?week=1" : ""}`,
+      );
     } catch (err) {
       setError(errorMessage(err, t("error"), te));
     } finally {
@@ -104,7 +120,7 @@ export function ClientReviewLink({
     setBusy(true);
     setError(null);
     try {
-      await apiVoid(inWeek ? weekEndpoint : endpoint, { method: "DELETE" });
+      await apiVoid(inWeek ? weekEndpoint + query : endpoint, { method: "DELETE" });
       setStatus({ status: "revoked", expiresAt: null, reviewedAt: null, comment: null });
       setLink(null);
     } catch (err) {
@@ -119,7 +135,10 @@ export function ClientReviewLink({
     setBusy(true);
     setError(null);
     try {
-      await apiVoid(`${weekEndpoint}/refresh`, { method: "POST", body: "{}" });
+      await apiVoid(`${weekEndpoint}/refresh${query}`, {
+        method: "POST",
+        body: linkedinDocument ? JSON.stringify({ expectedRevision: Number(revision) }) : "{}",
+      });
       await load();
     } catch (err) {
       setError(errorMessage(err, tw("error"), te));
@@ -128,10 +147,13 @@ export function ClientReviewLink({
     }
   }
 
+  const title = linkedinDocument ? tw("pdfApproval") : t("title");
   return (
-    <Card className="mb-6" aria-label={t("title")}>
-      <h2 className="text-lg font-semibold text-fg">{t("title")}</h2>
-      <p className="mt-1 text-sm text-fg-secondary">{t("hint")}</p>
+    <Card className="mb-6" aria-label={title}>
+      <h2 className="text-lg font-semibold text-fg">{title}</h2>
+      <p className="mt-1 text-sm text-fg-secondary">
+        {linkedinDocument ? tw("pdfManagerHint") : t("hint")}
+      </p>
       {canManage && canCreate && editsPending && (
         <p className="mt-3 text-sm text-fg-secondary" role="status">
           {t("saveBeforeSharing")}
@@ -139,7 +161,11 @@ export function ClientReviewLink({
       )}
       {status ? (
         <p className="mt-3 text-sm text-fg" role="status">
-          {t(`status.${expiredWeek && status.status === "stale" ? "expired" : status.status}`)}
+          {linkedinDocument && status.status === "approved"
+            ? tw("pdfApproved")
+            : linkedinDocument && status.status === "stale" && !expiredWeek
+              ? tw("pdfStale")
+              : t(`status.${expiredWeek && status.status === "stale" ? "expired" : status.status}`)}
           {status.expiresAt && status.status === "pending" && (
             <> · {t("expires", { date: new Date(status.expiresAt).toLocaleString(locale) })}</>
           )}
@@ -172,7 +198,7 @@ export function ClientReviewLink({
           {expiredWeek ? tw("expired") : inWeek ? tw("gate") : t("approvalGateHint")}
         </p>
       )}
-      {link && <ReviewUrl link={link} />}
+      {link && <ReviewUrl link={link} week={linkedinDocument} />}
       {error && (
         <p className="mt-3 text-sm text-danger" role="alert">
           {error}
@@ -202,7 +228,11 @@ export function ClientReviewLink({
               disabled={busy || editsPending}
               onClick={() => void create()}
             >
-              {status.status === "none" || status.status === "revoked" ? t("create") : t("replace")}
+              {status.status === "none" || status.status === "revoked"
+                ? linkedinDocument
+                  ? tw("pdfCreate")
+                  : t("create")
+                : t("replace")}
             </Button>
           )}
           {status.status !== "none" && status.status !== "revoked" && (

@@ -961,6 +961,14 @@ export function contentDisplayTitle(title: string | null, body?: string): string
  */
 export const contentListItemDtoSchema = z.strictObject({
   reviewDay: z.iso.date().nullish(),
+  linkedinReviewDay: z.iso.date().nullish(),
+  linkedinReviewDocument: z
+    .object({
+      revision: z.number().int().positive(),
+      title: z.string(),
+      pageName: z.string().nullable(),
+    })
+    .optional(),
   hasSavedStories: z.boolean().optional(),
   reviewStories: z.boolean().optional(),
   id: z.string().uuid(),
