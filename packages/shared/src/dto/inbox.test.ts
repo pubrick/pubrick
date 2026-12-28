@@ -66,6 +66,16 @@ describe("supported conversation inbox contracts", () => {
       false,
     );
   });
+  it("limits triage to supported platforms and explicit saved views", () => {
+    for (const filter of ["unread", "pending"]) {
+      const query = { filter, platform: "instagram_native" };
+      expect(inboxQuerySchema.parse(query)).toEqual(query);
+    }
+    expect(inboxQuerySchema.safeParse({ platform: "linkedin" }).success).toBe(false);
+    expect(inboxQuerySchema.safeParse({ platform: ["telegram", "instagram_native"] }).success).toBe(
+      false,
+    );
+  });
   it("bounds cursors and applies supported filters server-side", () => {
     expect(inboxQuerySchema.parse({})).toEqual({ filter: "open" });
     expect(inboxQuerySchema.parse({ filter: "resolved", cursor: "scoped" })).toEqual({

@@ -597,6 +597,69 @@ describe.skipIf(!url)("publication result cohorts", () => {
     await collect().expect(409);
     expect(readComments).toHaveBeenCalledTimes(6);
   });
+  it("finds pending Instagram outcomes across resolved discussions and older message pages", async () => {
+    const owner = await fixture();
+    const { add } = await instagram(owner, false, true);
+    const post = await add("reel", "17999999999999999");
+    const path = `/api/brands/${owner.brandId}/inbox`;
+    const list = async (filter: string, platform = "instagram_native") =>
+      (await owner.agent.get(path).query({ filter, platform }).expect(200)).body.rows;
+    readComments.mockReset().mockResolvedValue({
+      messages: Array.from({ length: 42 }, (_, i) => ({
+        id: String(6000 + i),
+        body: `Clay ${i}`,
+        username: "maker",
+        publishedAt: new Date(1762000000000 + i * 1000),
+        bodyTruncated: false,
+        hidden: false,
+      })),
+      after: null,
+    });
+    const row = (
+      await owner.agent.post(`${path}/collect`).send({ publicationId: post.id }).expect(200)
+    ).body;
+    const url = `${path}/${row.id}`;
+    expect(await list("unread")).toMatchObject([{ id: row.id, pending: false }]);
+    expect(await list("unread", "telegram")).toEqual([]);
+    await owner.agent
+      .post(`${url}/state`)
+      .send({ action: "resolve", expectedActivityRevision: row.activityRevision })
+      .expect(200);
+    expect(await list("unread")).toEqual([]);
+    expect(await list("pending")).toEqual([]);
+    await db.execute(sql`insert into inbox_instagram_actions
+      (org_id,brand_id,conversation_id,message_id,actor_id,operation_key,generation,sender_label,comment_id,message_revision,message_fingerprint,target_body,action,status,finished_at)
+      select org_id,brand_id,conversation_id,id,'editor',gen_random_uuid(),1,'studio',instagram_comment_id,revision,repeat('a',64),body,'hide','unknown',now()
+      from inbox_messages where conversation_id=${row.id} order by published_at limit 21`);
+    expect(await list("pending")).toMatchObject([{ id: row.id, pending: true, resolved: true }]);
+    expect(await list("pending", "telegram")).toEqual([]);
+    const normal = inboxDetailDtoSchema.parse((await owner.agent.get(url).expect(200)).body);
+    expect(normal.messages.rows[0]?.body).toBe("Clay 41");
+    const pending = inboxDetailDtoSchema.parse(
+      (await owner.agent.get(url).query({ view: "pending" }).expect(200)).body,
+    );
+    expect(pending.messages.rows).toHaveLength(20);
+    expect(pending.messages.rows[0]?.body).toBe("Clay 20");
+    expect(pending.messages.rows.every((m) => m.instagramAction?.status === "unknown")).toBe(true);
+    await owner.agent
+      .get(`${url}/messages`)
+      .query({ cursor: pending.messages.nextCursor })
+      .expect(400);
+    await owner.agent
+      .get(`${url}/messages`)
+      .query({ view: "pending", cursor: normal.messages.nextCursor })
+      .expect(400);
+    const older = await owner.agent
+      .get(`${url}/messages`)
+      .query({ view: "pending", cursor: pending.messages.nextCursor })
+      .expect(200);
+    expect(older.body.rows).toMatchObject([{ body: "Clay 0" }]);
+    const foreign = await fixture();
+    await foreign.agent.get(url).query({ view: "pending" }).expect(404);
+    await owner.agent.get(url).query({ view: "unrestricted" }).expect(400);
+    expect(readComments).toHaveBeenCalledTimes(1);
+  });
+
   it("requires manager opt-in and binds each Instagram action to a fresh reviewed comment", async () => {
     const owner = await fixture();
     const { add, channelId } = await instagram(owner, false, true);
