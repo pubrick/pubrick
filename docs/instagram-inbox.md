@@ -47,6 +47,14 @@ find the same discussion and its saved result.
 
 ![The mobile Pending tab showing a resolved Instagram discussion with an unconfirmed outcome](examples/instagram-carousel/inbox-triage.png)
 
+## Plan a follow-up post
+
+Choose **Save as topic** beneath a complete comment in the full discussion.
+Review the title and remove personal details. **Save topic** adds an idea
+to this brand's [topic bank](topic-bank.md#save-a-question-from-inbox).
+Use **Open topic** to continue there. A saved comment works even when
+the account is disconnected or replies are disabled.
+
 ## Reply and moderate
 
 In the brand’s **Channels**, an owner or admin can choose **Allow replies

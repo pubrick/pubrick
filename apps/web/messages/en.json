@@ -3773,7 +3773,16 @@
     "pendingComments": "Only comments with pending actions are shown. Check Instagram before recording an outcome.",
     "allComments": "Show all comments",
     "pendingDone": "No pending outcomes remain in this discussion.",
-    "pendingTelegram": "Go to pending reply"
+    "pendingTelegram": "Go to pending reply",
+    "topicAction": "Save as topic",
+    "topicHeading": "New topic from Inbox",
+    "topicHint": "Remove names and private details. Only the title goes into the topic bank. No reply will be sent.",
+    "topicSave": "Save topic",
+    "topicOpen": "Open topic",
+    "topicSaved": "Saved to the topic bank",
+    "topicExists": "Already in the topic bank",
+    "topicRetry": "Save unconfirmed. Retry to open the existing topic or save it once.",
+    "topicCustom": "Write a short title in your own words."
   },
   "MetaConnections": {
     "insights": "Instagram permissions",

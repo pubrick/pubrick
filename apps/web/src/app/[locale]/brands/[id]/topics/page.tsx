@@ -12,9 +12,9 @@ import {
   topicUpdateSchema,
 } from "@pubrick/shared";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Advanced } from "@/components/ui/advanced";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -46,6 +46,13 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
   const tc = useTranslations("ContentNew");
   const locale = useLocale();
   const router = useRouter();
+  const requested = useSearchParams().get("focusId");
+  const focusId =
+    requested && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requested)
+      ? requested.toLowerCase()
+      : null;
+  const focusQuery = focusId ? `&focusId=${focusId}` : "";
+  const scrolled = useRef<string | null>(null);
   const [brand, setBrand] = useState<Brand | null>(null);
   const [topics, setTopics] = useState<TopicDto[] | null>(null);
   const [outcomes, setOutcomes] = useState<TopicOutcomeDto[] | null>(null);
@@ -94,7 +101,7 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
     (includeOutcomes = true) => {
       Promise.all([
         api<Brand>(`/api/brands/${id}`),
-        api<TopicDto[]>(`/api/topics?brandId=${id}`),
+        api<TopicDto[]>(`/api/topics?brandId=${id}${focusQuery}`),
         api<Channel[]>(`/api/channels?brandId=${id}`),
         api<{ request: TopicSuggestionRequestDto | null }>(`/api/topics/suggestions?brandId=${id}`),
       ])
@@ -114,7 +121,7 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
         .catch((err) => setError(describeError(err)));
 
       if (includeOutcomes) {
-        api<TopicOutcomeDto[]>(`/api/topics/outcomes?brandId=${id}`)
+        api<TopicOutcomeDto[]>(`/api/topics/outcomes?brandId=${id}${focusQuery}`)
           .then((nextOutcomes) => {
             if (!Array.isArray(nextOutcomes)) throw new Error("Invalid topic outcomes response");
             setOutcomes(nextOutcomes);
@@ -127,8 +134,23 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
           });
       }
     },
-    [id, describeError],
+    [id, describeError, focusQuery],
   );
+
+  useEffect(() => {
+    if (!focusId) {
+      scrolled.current = null;
+      return;
+    }
+    if (topics?.[0]?.id !== focusId || scrolled.current === focusId) return;
+    const target = document.getElementById(`topic-${focusId}`);
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "center" });
+      scrolled.current = focusId;
+    }
+  }, [topics, focusId]);
 
   function observedOutcome(topicId: string) {
     if (!outcomes || outcomesUnavailable) return null;
@@ -554,6 +576,11 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
           </span>
         )}
       </div>
+      {focusId && topics && !topics.some((row) => row.id === focusId) && (
+        <p role="status" className="text-sm text-fg-secondary">
+          {te("topic_not_found")}
+        </p>
+      )}
       <Card padded={false}>
         {topics === null && error ? (
           <EmptyState
@@ -587,6 +614,10 @@ export default function TopicsPage({ params }: { params: Promise<{ id: string }>
             <ListRow
               key={topic.id}
               id={`topic-${topic.id}`}
+              actionsBelow
+              className={
+                topic.id === focusId ? "bg-bg-sunken ring-1 ring-inset ring-accent" : undefined
+              }
               title={topic.title}
               metaClassName="whitespace-normal"
               meta={

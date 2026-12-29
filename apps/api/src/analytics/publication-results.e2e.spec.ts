@@ -674,6 +674,32 @@ describe.skipIf(!url)("publication result cohorts", () => {
     const foreign = await fixture();
     await foreign.agent.get(url).query({ view: "pending" }).expect(404);
     await owner.agent.get(url).query({ view: "unrestricted" }).expect(400);
+    const message = pending.messages.rows[0];
+    if (!message) throw new Error("Missing comment");
+    const input = {
+      messageId: message.id,
+      expectedMessageRevision: message.revision,
+      expectedMessageFingerprint: message.reviewFingerprint,
+      title: "A guide to clay",
+    };
+    await foreign.agent.post(`${url}/topic`).send(input).expect(404);
+    const saved = await owner.agent.post(`${url}/topic`).send(input).expect(200);
+    const refreshed = inboxDetailDtoSchema.parse(
+      (await owner.agent.get(url).query({ view: "pending" }).expect(200)).body,
+    );
+    expect(refreshed.messages.rows[0]).toEqual({ ...message, topicId: saved.body.topicId });
+    expect(refreshed.conversation).toEqual(pending.conversation);
+    await db.delete(schema.inboxMessages).where(eq(schema.inboxMessages.id, message.id));
+    const bank = await owner.agent.get("/api/topics").query({ brandId: owner.brandId }).expect(200);
+    expect(bank.body).toContainEqual(
+      expect.objectContaining({
+        id: saved.body.topicId,
+        title: input.title,
+        status: "idea",
+        description: "",
+        sourceUrl: null,
+      }),
+    );
     expect(readComments).toHaveBeenCalledTimes(1);
   });
 

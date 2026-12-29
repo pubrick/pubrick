@@ -73,6 +73,90 @@ beforeEach(() => {
   signedInSession();
 });
 describe("supported conversation inbox UX", () => {
+  it("reviews an Inbox topic privately and retries a lost response without losing the reply", async () => {
+    const current = detail();
+    fixtureRow(current.messages.rows[0]).body = "Hi @studio, which clay? https://example.com/";
+    const writes: unknown[] = [];
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        if (!init?.body) return response(current);
+        expect(String(url)).toBe(`/api/brands/${brand}/inbox/${conversation}/topic`);
+        writes.push(JSON.parse(init.body));
+        if (writes.length === 1) throw new Error("offline");
+        return response({ topicId: receipt, created: false });
+      }),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    await user.click(await screen.findByRole("button", { name: "Reply to this message" }));
+    const reply = screen.getByRole("textbox", { name: "Your reply" });
+    await user.type(reply, "In progress");
+    await user.click(screen.getByRole("button", { name: "Save as topic" }));
+    const title = screen.getByRole("textbox", { name: "Topic title" });
+    expect(title).toHaveValue("");
+    await user.type(title, "   ");
+    const save = screen.getByRole("button", { name: "Save topic" });
+    expect(save).toBeDisabled();
+    await user.type(title, "Clay types");
+    await user.click(save);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(title).toHaveValue("   Clay types");
+    await user.click(save);
+    expect(await screen.findByRole("link", { name: "Open topic" })).toHaveAttribute(
+      "href",
+      `/en/brands/${brand}/topics?focusId=${receipt}`,
+    );
+    expect(screen.getByText("Already in the topic bank")).toBeVisible();
+    expect(writes).toEqual(
+      Array(2).fill({
+        title: "Clay types",
+        messageId: message,
+        expectedMessageRevision: 0,
+        expectedMessageFingerprint: "a".repeat(64),
+      }),
+    );
+    expect(reply).toHaveValue("In progress");
+  });
+  it("forgets a locally saved Inbox topic when a reload confirms its deletion", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url, init) =>
+        init?.body ? response({ topicId: receipt, created: true }) : response(detail()),
+      ),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />);
+    await user.click(await screen.findByRole("button", { name: "Save as topic" }));
+    await user.click(screen.getByRole("button", { name: "Save topic" }));
+    expect(await screen.findByRole("link", { name: "Open topic" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: en.Inbox.reload }));
+    expect(await screen.findByRole("button", { name: "Save as topic" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Open topic" })).toBeNull();
+    expect(screen.queryByText("Saved to the topic bank")).toBeNull();
+  });
+  it("keeps the Inbox topic action off incomplete messages and links saved topics in Russian", async () => {
+    const current = detail();
+    const row = fixtureRow(current.messages.rows[0]);
+    row.bodyTruncated = true;
+    current.messages.rows.push({
+      ...row,
+      id: preview,
+      bodyTruncated: false,
+      providerMessageId: 55,
+      topicId: receipt,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(current)),
+    );
+    render(<InboxConversation brandId={brand} conversationId={conversation} />, { locale: "ru" });
+    expect(await screen.findByRole("link", { name: "Открыть тему" })).toHaveAttribute(
+      "href",
+      `/ru/brands/${brand}/topics?focusId=${receipt}`,
+    );
+    expect(screen.queryByRole("button", { name: "Сохранить как тему" })).toBeNull();
+  });
   it("shows bounded capability and uses server filters without local sorting", async () => {
     const calls: string[] = [];
     vi.stubGlobal(
@@ -721,6 +805,7 @@ describe("Instagram comment actions", () => {
     );
     expect(screen.queryByRole("button", { name: en.Inbox.resolve })).toBeNull();
     expect(screen.getByRole("button", { name: "Review outcome" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Save as topic" })).toBeNull();
     current.messages.rows = [];
     await userEvent.click(screen.getByRole("button", { name: en.Inbox.reload }));
     expect(await screen.findByText("No pending outcomes remain in this discussion.")).toBeVisible();

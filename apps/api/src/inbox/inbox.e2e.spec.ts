@@ -404,6 +404,103 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
       ),
     ).toBe(true);
   });
+  function idea(f: Awaited<ReturnType<typeof fixture>>) {
+    const row = fixtureRow(f.detail.messages.rows[0]);
+    return {
+      messageId: row.id,
+      expectedMessageRevision: row.revision,
+      expectedMessageFingerprint: row.reviewFingerprint,
+      title: "  How to test a glaze  ",
+    };
+  }
+  it("saves one reviewed Inbox topic under racing retries and keeps the original title and thread state", async () => {
+    const f = await fixture();
+    const input = idea(f);
+    const save = () => owner.post(`${f.path}/topic`).send(input).expect(200);
+    const [first, second] = await Promise.all([save(), save()]);
+    expect([first.body.created, second.body.created].sort()).toEqual([false, true]);
+    const topicId = first.body.topicId;
+    expect(second.body.topicId).toBe(topicId);
+    expect(
+      (
+        await owner
+          .post(`${f.path}/topic`)
+          .send({ ...input, title: "Overwritten" })
+          .expect(200)
+      ).body,
+    ).toEqual({ topicId, created: false });
+    const saved = inboxDetailDtoSchema.parse((await owner.get(f.path).expect(200)).body);
+    expect(saved.conversation).toEqual(f.detail.conversation);
+    expect(saved.messages.rows[0]).toMatchObject({ topicId });
+    const topics = await owner.get(`/api/topics?brandId=${brandId}`).expect(200);
+    expect(topics.body.filter((t: { title: string }) => t.title === "How to test a glaze")).toEqual(
+      [
+        expect.objectContaining({
+          id: topicId,
+          status: "idea",
+          origin: "manual",
+          description: "",
+          sourceUrl: null,
+          contentType: "social_post",
+          plannedDate: null,
+        }),
+      ],
+    );
+    const other = await owner
+      .post("/api/topics")
+      .send({ brandId, title: "Newer idea" })
+      .expect(201);
+    const focused = await owner
+      .get(`/api/topics?brandId=${brandId}&focusId=${topicId}`)
+      .expect(200);
+    expect(focused.body[0].id).toBe(topicId);
+    expect(focused.body[1].id).toBe(other.body.id);
+    await owner.delete(`/api/topics/${topicId}?brandId=${brandId}`).expect(200);
+    expect((await owner.get(f.path)).body.messages.rows[0].topicId).toBeUndefined();
+    expect((await save()).body.topicId).not.toBe(topicId);
+    expect(creates).toBe(0);
+  });
+  it("refuses stale, truncated, cross-thread and malformed Inbox topic requests", async () => {
+    const f = await fixture();
+    const second = await fixture();
+    const input = { ...idea(f), title: "Refused title" };
+    const post = () => owner.post(`${f.path}/topic`);
+    await owner.post(`${second.path}/topic`).send(input).expect(409);
+    const otherBrand = (
+      await owner.post("/api/brands").send({ name: "Separate brand" }).expect(201)
+    ).body.id;
+    await owner.post(`/api/brands/${otherBrand}/inbox/${f.id}/topic`).send(input).expect(404);
+    for (const override of [
+      { title: "  " },
+      { title: "x".repeat(501) },
+      { status: "approved" },
+      { brandId: otherBrand },
+    ]) {
+      await post()
+        .send({ ...input, ...override })
+        .expect(400);
+    }
+    await post()
+      .send({ ...input, expectedMessageRevision: input.expectedMessageRevision + 1 })
+      .expect(409);
+    await db
+      .update(schema.inboxMessages)
+      .set({ body: "Edited" })
+      .where(eq(schema.inboxMessages.id, input.messageId));
+    expect((await post().send(input).expect(409)).body.code).toBe("inbox_message_changed");
+    await db
+      .update(schema.inboxMessages)
+      .set({ bodyTruncated: true })
+      .where(eq(schema.inboxMessages.id, input.messageId));
+    const detail = inboxDetailDtoSchema.parse((await owner.get(f.path).expect(200)).body);
+    await post()
+      .send(idea({ ...f, detail }))
+      .expect(409);
+    expect((await owner.get(`/api/topics?brandId=${brandId}`)).body).not.toContainEqual(
+      expect.objectContaining({ title: input.title.trim() }),
+    );
+    expect(creates).toBe(0);
+  });
   it("does not permit an API key to impersonate the human sender or read private inbox state", async () => {
     const f = await fixture();
     const input = await draft(f);
@@ -421,6 +518,11 @@ describe.skipIf(!url)("supported Telegram inbox", () => {
       .post(`${f.path}/replies`)
       .set("Authorization", `Bearer ${key}`)
       .send(input)
+      .expect(401);
+    await request(app.getHttpServer())
+      .post(`${f.path}/topic`)
+      .set("Authorization", `Bearer ${key}`)
+      .send(idea(f))
       .expect(401);
     expect(creates).toBe(0);
   });

@@ -35,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { isLinkableUrl } from "@/lib/external-url";
+import { InboxTopicAction } from "./inbox-topic-action";
 
 const unique = <T extends { id: string }>(rows: T[]) => [
   ...new Map(rows.map((row) => [row.id, row])).values(),
@@ -428,7 +429,7 @@ function ConversationView({
     sender: InboxSenderPreviewDto;
   } | null>(null);
   const [inspected, setInspected] = useState(false);
-  const [discard, setDiscard] = useState<"back" | "editor" | null>(null);
+  const [discard, setDiscard] = useState<"back" | "editor" | { href: string } | null>(null);
   function discardDraft() {
     if (draft?.body) setDiscard("editor");
     else setDraft(null);
@@ -862,6 +863,19 @@ function ConversationView({
                       )}
                     </Button>
                   )}
+                  {!pendingOnly && (
+                    <InboxTopicAction
+                      key={`${message.reviewFingerprint}:${message.topicId ?? ""}`}
+                      path={path}
+                      brandId={brandId}
+                      message={message}
+                      busy={busy}
+                      onNavigate={(href) => {
+                        if (unsaved) setDiscard({ href });
+                        return !unsaved;
+                      }}
+                    />
+                  )}
                 </Card>
               ))
             ) : (
@@ -1170,7 +1184,7 @@ function ConversationView({
               </Button>
             ) : (
               <Link
-                href={back}
+                href={discard && typeof discard === "object" ? discard.href : back}
                 className="inline-flex min-h-11 items-center text-sm text-danger underline"
               >
                 {t("discardLeave")}

@@ -230,6 +230,7 @@ it("exports normalized inbox data and reply evidence without private sender proo
   for (const key of [
     "inboxConversations",
     "inboxMessages",
+    "inboxTopicLinks",
     "inboxActivities",
     "inboxReplies",
   ] as const) {

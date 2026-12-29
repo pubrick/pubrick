@@ -71,17 +71,22 @@ export class TopicsRepository {
     if (!rows.length) throw notFound("brand_not_found", "Brand not found");
   }
 
-  async list(orgId: string, brandId: string) {
+  async list(orgId: string, brandId: string, focusId?: string) {
     await this.requireBrand(orgId, brandId);
     return db
       .select(COLUMNS)
       .from(schema.topics)
       .where(and(eq(schema.topics.orgId, orgId), eq(schema.topics.brandId, brandId)))
-      .orderBy(desc(schema.topics.createdAt), desc(schema.topics.id))
+      .orderBy(
+        ...(focusId ? [desc(sql`${schema.topics.id} = ${focusId}::uuid`)] : []),
+        desc(schema.topics.createdAt),
+        desc(schema.topics.id),
+      )
       .limit(200);
   }
 
-  async outcomes(orgId: string, brandId: string) {
+  async outcomes(orgId: string, brandId: string, focusId?: string) {
+    const order = sql`${focusId ? sql`(t.id = ${focusId}::uuid) desc,` : sql.empty()} t.created_at desc, t.id desc`;
     await this.requireBrand(orgId, brandId);
     // Aggregate each relationship at its own grain. Runs may share a draft,
     // and one draft may have many adaptations and publication attempts.
@@ -90,7 +95,7 @@ export class TopicsRepository {
         select t.id, t.created_at
         from topics t
         where t.org_id = ${orgId} and t.brand_id = ${brandId}
-        order by t.created_at desc, t.id desc
+        order by ${order}
         limit 200
       ), run_counts as (
         select r.topic_id, count(*)::integer as run_count
@@ -158,7 +163,7 @@ export class TopicsRepository {
       left join draft_counts d on d.topic_id = t.id
       left join publication_counts p on p.topic_id = t.id
       left join vk_counts v on v.topic_id = t.id
-      order by t.created_at desc, t.id desc
+      order by ${order}
     `);
     type Row = {
       topic_id: string;

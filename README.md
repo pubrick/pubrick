@@ -41,6 +41,8 @@ The brand Inbox brings [Instagram comments](docs/instagram-inbox.md) and
 [public Telegram discussions](docs/telegram-inbox.md) together for team triage.
 [Find unread discussions and pending outcomes](docs/instagram-inbox.md#find-discussions-that-need-attention)
 by platform. Enable public replies and reversible moderation per Instagram account.
+[Turn a reader’s question into a topic](docs/topic-bank.md#save-a-question-from-inbox)
+and review it with your team before generating a post.
 [Plan a series](docs/examples/instagram-carousel/README.md#plan-four-formats-from-one-post) from a saved post. Arrange photos and short excerpts once, then edit the Instagram carousel, Reel, Stories and LinkedIn PDF independently.
 A saved Instagram carousel can become a [separately approved LinkedIn PDF](docs/linkedin.md#prepare-a-pdf-carousel) for guest review, manual download or direct Page publication.
 [Page analytics](docs/publication-results.md#linkedin-page-analytics) are opt-in.

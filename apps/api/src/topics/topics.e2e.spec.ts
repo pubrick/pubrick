@@ -312,6 +312,24 @@ describe.skipIf(!url)("topic bank e2e", () => {
         latestCheckedAt: checkedAt.toISOString(),
       },
     });
+    await db.insert(schema.topics).values(
+      Array.from({ length: 200 }, (_, i) => ({
+        orgId: owner.orgId,
+        brandId: brand.body.id,
+        title: `More recent ${i}`,
+      })),
+    );
+    const query = { brandId: brand.body.id, focusId: active.body.id };
+    const focused = await owner.agent.get("/api/topics").query(query).expect(200);
+    const outcomes = topicOutcomesDtoSchema.parse(
+      (await owner.agent.get("/api/topics/outcomes").query(query).expect(200)).body,
+    );
+    expect(focused.body).toHaveLength(200);
+    expect(focused.body[0].id).toBe(active.body.id);
+    expect(outcomes[0]).toMatchObject({ topicId: active.body.id, runCount: 4, draftCount: 2 });
+    expect(outcomes.map((row) => row.topicId)).toEqual(
+      focused.body.map((row: { id: string }) => row.id),
+    );
   });
 
   it("scopes topics and feedback, imports news once, and runs only approved topics", async () => {

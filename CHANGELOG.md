@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Added
 
+- [Save a question as a topic](docs/topic-bank.md#save-a-question-from-inbox)
+  from Instagram or Telegram. Review the title, then open the idea in the
+  brand's topic bank. Repeated saves open the existing idea.
+
 - Filter the [brand Inbox](docs/instagram-inbox.md#find-discussions-that-need-attention)
   by platform, unread activity or pending outcomes. Find uncertain Instagram
   actions and Telegram replies even after the team resolves a discussion.
